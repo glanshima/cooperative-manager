@@ -1,13 +1,14 @@
 import { Fragment } from "react";
 import Table from "@/components/ui/Table";
 import type { DashboardPageModel } from "../hooks/useDashboardPage";
+import ApplicationScheduleDialog from "./ApplicationScheduleDialog";
 
 export default function ApplicationsSection({
   applications,
 }: {
   applications: DashboardPageModel["applications"];
 }) {
-  const { items, onReschedule, onCancel, onStartReapply } = applications;
+  const { items, startScheduleAction, onResume, onStartReapply } = applications;
 
   return (
     <section style={{ marginBottom: 24 }}>
@@ -35,12 +36,22 @@ export default function ApplicationsSection({
                   : a.status === "rejected"
                   ? a.admin_notes
                   : null;
-              const canCancelOrReschedule =
+              const active =
                 a.status === "pending" || (a.status === "approved" && !a.resulting_loan_id);
-              const canReapply = a.status === "rejected" && a.can_reapply;
+              const canSuspend =
+                active && a.payment_status === "verified" && Boolean(a.fee_expires_on);
+              const canReapply =
+                (a.status === "rejected" || a.status === "expired") && a.can_reapply;
               return (
                 <Fragment key={a.id}>
-                  <tr style={{ borderBottom: rejectionNote ? "none" : "1px solid #eee" }}>
+                  <tr
+                    style={{
+                      borderBottom:
+                        rejectionNote || a.suspended_until || a.fee_expires_on || a.fee_forfeited_at
+                          ? "none"
+                          : "1px solid #eee",
+                    }}
+                  >
                     <td>{a.loan_type_name}</td>
                     <td>{a.requested_amount}</td>
                     <td>{a.requested_tenure_months ? `${a.requested_tenure_months}mo` : "default"}</td>
@@ -48,19 +59,46 @@ export default function ApplicationsSection({
                     <td>{a.payment_status}</td>
                     <td>{a.status}</td>
                     <td>
-                      {canCancelOrReschedule && (
+                      {active && (
                         <>
-                          <button onClick={() => onReschedule(a.id)}>Reschedule</button>{" "}
-                          <button onClick={() => onCancel(a.id)}>Cancel</button>
+                          <button
+                            onClick={() =>
+                              startScheduleAction({ kind: "reschedule", application: a })
+                            }
+                          >
+                            Reschedule
+                          </button>{" "}
+                          {canSuspend && (
+                            <button
+                              onClick={() =>
+                                startScheduleAction({ kind: "suspend", application: a })
+                              }
+                            >
+                              Suspend
+                            </button>
+                          )}{" "}
+                          <button
+                            onClick={() =>
+                              startScheduleAction({ kind: "cancel", application: a })
+                            }
+                          >
+                            Cancel
+                          </button>
                         </>
+                      )}
+                      {a.status === "suspended" && (
+                        <button onClick={() => onResume(a.id)}>Resume now</button>
                       )}
                       {canReapply && <button onClick={() => onStartReapply(a)}>Reapply</button>}
                     </td>
                   </tr>
-                  {rejectionNote && (
+                  {(rejectionNote || a.suspended_until || a.fee_expires_on || a.fee_forfeited_at) && (
                     <tr style={{ borderBottom: "1px solid #eee" }}>
                       <td colSpan={7} style={{ color: "#b91c1c", fontSize: 13, paddingBottom: 8 }}>
-                        Reason: {rejectionNote}
+                        {rejectionNote && <div>Reason: {rejectionNote}</div>}
+                        {a.suspended_until && <div>Resumes on {a.suspended_until}.</div>}
+                        {a.fee_expires_on && <div>Fee valid through {a.fee_expires_on}.</div>}
+                        {a.fee_forfeited_at && <div>Fee forfeited; a new fee is required.</div>}
                       </td>
                     </tr>
                   )}
@@ -70,6 +108,7 @@ export default function ApplicationsSection({
           </tbody>
         </Table>
       )}
+      <ApplicationScheduleDialog dialog={applications} />
     </section>
   );
 }

@@ -330,6 +330,76 @@ def test_queues_only_list_actions_the_officer_can_take(client, db_session):
     assert "settlements" not in queues  # no savings.settle
 
 
+def test_queues_exclude_expired_fees_and_count_only_future_suspensions(client, db_session):
+    admin = _admin(db_session, "loan.review", "disbursement.submit")
+    member = make_member(db_session)
+    loan_type = make_loan_type(db_session, "Fee Year Loan")
+    today = date.today()
+    common = {
+        "member_id": member.id,
+        "loan_type_id": loan_type.id,
+        "requested_amount": Decimal("1000.00"),
+        "form_fee_amount": ZERO,
+        "receipt_image_base64": "aGVsbG8=",
+        "receipt_content_type": "image/png",
+        "payment_status": models.PaymentVerificationStatus.VERIFIED,
+    }
+    db_session.add_all(
+        [
+            models.LoanApplication(
+                **common,
+                payment_reference="TRF-VALID-REVIEW",
+                status=models.LoanApplicationStatus.PENDING,
+                fee_expires_on=today + timedelta(days=30),
+            ),
+            models.LoanApplication(
+                **common,
+                payment_reference="TRF-EXPIRED-REVIEW",
+                status=models.LoanApplicationStatus.PENDING,
+                fee_expires_on=today - timedelta(days=1),
+            ),
+            models.LoanApplication(
+                **common,
+                payment_reference="TRF-VALID-DISBURSE",
+                status=models.LoanApplicationStatus.APPROVED,
+                fee_expires_on=today + timedelta(days=30),
+            ),
+            models.LoanApplication(
+                **common,
+                payment_reference="TRF-EXPIRED-DISBURSE",
+                status=models.LoanApplicationStatus.APPROVED,
+                fee_expires_on=today - timedelta(days=1),
+            ),
+            models.LoanApplication(
+                **common,
+                payment_reference="TRF-SUSPENDED",
+                status=models.LoanApplicationStatus.SUSPENDED,
+                suspended_at=datetime.utcnow(),
+                suspended_until=today + timedelta(days=7),
+                resume_status=models.LoanApplicationStatus.PENDING,
+                fee_expires_on=today + timedelta(days=30),
+            ),
+            models.LoanApplication(
+                **common,
+                payment_reference="TRF-DUE-SUSPENSION",
+                status=models.LoanApplicationStatus.SUSPENDED,
+                suspended_at=datetime.utcnow(),
+                suspended_until=today,
+                resume_status=models.LoanApplicationStatus.PENDING,
+                fee_expires_on=today + timedelta(days=30),
+            ),
+        ]
+    )
+    db_session.commit()
+
+    queues = {item["key"]: item for item in _dashboard(client, admin)["queues"]}
+
+    assert queues["applications_review"]["count"] == 1
+    assert queues["applications_suspended"]["count"] == 1
+    assert queues["applications_suspended"]["href"] == "/admin/loan-applications?queue=suspended"
+    assert queues["disbursements"]["count"] == 1
+
+
 def test_disbursement_queue_excludes_applications_already_turned_into_loans(
     client, db_session
 ):

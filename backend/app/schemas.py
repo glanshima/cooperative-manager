@@ -881,6 +881,10 @@ class RescheduleRequest(BaseModel):
     preferred_disbursement_date: date
 
 
+class SuspendLoanApplicationRequest(BaseModel):
+    resume_on: date
+
+
 class DisburseRequest(BaseModel):
     """Optional balance-deduction selection at disbursement time (see
     Round 2 design note): the admin either picks specific active loans
@@ -925,6 +929,11 @@ class LoanApplicationOut(BaseModel):
     reviewed_at: Optional[datetime] = None
     resulting_loan_id: Optional[uuid.UUID] = None
     cancelled_at: Optional[datetime] = None
+    suspended_at: Optional[datetime] = None
+    suspended_until: Optional[date] = None
+    resume_status: Optional[LoanApplicationStatus] = None
+    fee_expires_on: Optional[date] = None
+    fee_forfeited_at: Optional[datetime] = None
     can_reapply: bool
     reapplied_from_id: Optional[uuid.UUID] = None
     created_at: datetime

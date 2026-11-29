@@ -119,6 +119,48 @@ describe("ApplicationReviewPanel", () => {
     expect(screen.queryByRole("button", { name: "Approve loan" })).not.toBeInTheDocument();
   });
 
+  it("shows suspension timing and removes every workflow action until it resumes", () => {
+    renderReview({
+      payment_status: "verified",
+      status: "suspended",
+      suspended_until: "2026-12-20",
+      resume_status: "approved",
+      fee_expires_on: "2026-12-31",
+    });
+
+    expect(screen.getByText("2026-12-20")).toBeInTheDocument();
+    expect(screen.getByText("2026-12-31")).toBeInTheDocument();
+    expect(
+      screen.getByText(/resume automatically at its previous approved stage/)
+    ).toBeInTheDocument();
+    const decisionStage = screen.getByText("Approve or reject").closest("li");
+    const disbursementStage = screen.getByText("Disburse").closest("li");
+    expect(
+      within(decisionStage!).getByText("Approved; suspended until 2026-12-20")
+    ).toBeInTheDocument();
+    expect(within(decisionStage!).getByText("✓")).toBeInTheDocument();
+    expect(within(disbursementStage!).getByText("Paused until 2026-12-20")).toBeInTheDocument();
+    expect(screen.queryByText("Locked until approval")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve loan" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Disburse now" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Verify payment" })).not.toBeInTheDocument();
+  });
+
+  it("explains fee expiry and shows the forfeiture without offering disbursement", () => {
+    renderReview({
+      payment_status: "verified",
+      status: "expired",
+      fee_expires_on: "2026-11-30",
+      fee_forfeited_at: "2026-12-01T00:00:00Z",
+    });
+
+    expect(screen.getByText("2026-11-30")).toBeInTheDocument();
+    expect(screen.getByText("Forfeited on 2026-12-01")).toBeInTheDocument();
+    expect(screen.getByText(/fee year closed on 2026-11-30/)).toBeInTheDocument();
+    expect(screen.getByText(/new application and fee/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Disburse now" })).not.toBeInTheDocument();
+  });
+
   it("does not mark the loan decision complete when only payment was rejected", () => {
     renderReview({ payment_status: "rejected", status: "rejected" });
 

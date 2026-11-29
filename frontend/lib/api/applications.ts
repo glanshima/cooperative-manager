@@ -1,7 +1,13 @@
 import type { InterestDeductionMode } from "./loans";
 import { apiFetch } from "./client";
 
-export type LoanApplicationStatus = "pending" | "approved" | "rejected" | "cancelled";
+export type LoanApplicationStatus =
+  | "pending"
+  | "approved"
+  | "suspended"
+  | "expired"
+  | "rejected"
+  | "cancelled";
 export type PaymentVerificationStatus = "awaiting_verification" | "verified" | "rejected";
 
 export interface LoanApplication {
@@ -35,6 +41,11 @@ export interface LoanApplication {
   reviewed_at?: string | null;
   resulting_loan_id?: string | null;
   cancelled_at?: string | null;
+  suspended_at?: string | null;
+  suspended_until?: string | null;
+  resume_status?: "pending" | "approved" | null;
+  fee_expires_on?: string | null;
+  fee_forfeited_at?: string | null;
   can_reapply: boolean;
   reapplied_from_id?: string | null;
   member_name: string;
@@ -159,6 +170,17 @@ export async function rescheduleApplication(
     method: "POST",
     body: { preferred_disbursement_date: preferredDisbursementDate },
   });
+}
+
+export async function suspendLoanApplication(id: string, resumeOn: string): Promise<LoanApplication> {
+  return apiFetch<LoanApplication>(`/api/loan-applications/${id}/suspend`, {
+    method: "POST",
+    body: { resume_on: resumeOn },
+  });
+}
+
+export async function resumeLoanApplication(id: string): Promise<LoanApplication> {
+  return apiFetch<LoanApplication>(`/api/loan-applications/${id}/resume`, { method: "POST" });
 }
 
 export async function reapplyLoanApplication(

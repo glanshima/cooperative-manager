@@ -28,7 +28,7 @@ The same command works after starting the sandbox with:
 """
 import os
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlparse
 
@@ -72,6 +72,7 @@ from app.account_lifecycle import validate_password_strength  # noqa: E402
 from app.validation import compose_member_name  # noqa: E402
 from app.auth import hash_password  # noqa: E402
 from app.loan_calc import compute_expected_end_date  # noqa: E402
+from app.loan_lifecycle import fee_expiry_for_payment  # noqa: E402
 from app.models import (  # noqa: E402
     AccountStatus,
     CashbookAccount,
@@ -80,6 +81,8 @@ from app.models import (  # noqa: E402
     CashbookLine,
     Gender,
     Loan,
+    LoanApplication,
+    LoanApplicationStatus,
     LoanStatus,
     LoanType,
     LoanTypeRateVersion,
@@ -87,10 +90,12 @@ from app.models import (  # noqa: E402
     MemberRelationship,
     MemberSettlement,
     MemberStatus,
+    PaymentVerificationStatus,
     RelationshipStatus,
     RelationshipType,
     SavingsEntry,
     SavingsEntryType,
+    Settings,
     User,
     UserRole,
 )
@@ -615,6 +620,100 @@ def seed_user(session, username, password, role, member=None,
           f"{', must change password on first login' if must_change_password else ''}).")
 
 
+def seed_application_lifecycle_fixtures(session):
+    member = session.execute(select(Member).where(Member.psn == "MCT-0001")).scalar_one()
+    admin = session.execute(select(User).where(User.username == ADMIN_USERNAME)).scalar_one()
+    loan_type = session.execute(select(LoanType).where(LoanType.name == "Quick Loan")).scalar_one()
+    settings = session.execute(select(Settings)).scalar_one_or_none()
+    if settings is None:
+        settings = Settings()
+        session.add(settings)
+        session.flush()
+
+    now = datetime.utcnow()
+    today = now.date()
+    fee_deadline = fee_expiry_for_payment(settings, now)
+    resume_on = min(today + timedelta(days=14), fee_deadline)
+    expired_deadline = fee_deadline - timedelta(days=365)
+    common = {
+        "member_id": member.id,
+        "loan_type_id": loan_type.id,
+        "requested_amount": Decimal("100000.00"),
+        "requested_tenure_months": loan_type.tenure_months,
+        "preferred_disbursement_date": today + timedelta(days=7),
+        "use_default_account": True,
+        "form_fee_amount": Decimal("500.00"),
+        "receipt_image_base64": "aGVsbG8=",
+        "receipt_content_type": "image/png",
+        "payment_status": PaymentVerificationStatus.VERIFIED,
+        "payment_verified_at": now,
+        "payment_verified_by_user_id": admin.id,
+        "was_restricted_at_submission": False,
+    }
+    fixtures = [
+        {
+            "payment_reference": "SAMPLE-RESCHEDULE-ACTIVE",
+            "member_notes": "Sample: active verified application for date changes",
+            "status": LoanApplicationStatus.PENDING,
+            "fee_expires_on": fee_deadline,
+            "can_reapply": False,
+        },
+        {
+            "payment_reference": "SAMPLE-SUSPEND-ACTIVE",
+            "member_notes": "Sample: active verified application for suspension",
+            "status": LoanApplicationStatus.PENDING,
+            "fee_expires_on": fee_deadline,
+            "can_reapply": False,
+        },
+        {
+            "payment_reference": "SAMPLE-SUSPENDED",
+            "member_notes": "Sample: suspended application with automatic resume",
+            "status": LoanApplicationStatus.SUSPENDED,
+            "fee_expires_on": fee_deadline,
+            "suspended_at": now - timedelta(days=1),
+            "suspended_until": resume_on,
+            "resume_status": LoanApplicationStatus.PENDING.value,
+            "can_reapply": False,
+        },
+        {
+            "payment_reference": "SAMPLE-APPROVED-SUSPENDED",
+            "member_notes": "Sample: approved application paused before disbursement",
+            "status": LoanApplicationStatus.SUSPENDED,
+            "fee_expires_on": fee_deadline,
+            "suspended_at": now - timedelta(days=1),
+            "suspended_until": resume_on,
+            "resume_status": LoanApplicationStatus.APPROVED.value,
+            "approved_amount": Decimal("90000.00"),
+            "approved_tenure_months": 10,
+            "approved_interest_rate": Decimal("0.1000"),
+            "approved_interest_mode": "spread_first_months",
+            "approved_interest_spread_months": 3,
+            "tenure_decision_reason": "Shorter tenure agreed",
+            "can_reapply": False,
+        },
+        {
+            "payment_reference": "SAMPLE-EXPIRED",
+            "member_notes": "Sample: fee-expired application available for reapplication",
+            "status": LoanApplicationStatus.EXPIRED,
+            "fee_expires_on": expired_deadline,
+            "fee_forfeited_at": datetime.combine(expired_deadline, datetime.min.time()),
+            "can_reapply": True,
+            "payment_verified_at": datetime.combine(expired_deadline, datetime.min.time()),
+        },
+    ]
+    created = 0
+    for fixture in fixtures:
+        reference = fixture["payment_reference"]
+        if session.execute(
+            select(LoanApplication).where(LoanApplication.payment_reference == reference)
+        ).scalar_one_or_none():
+            continue
+        session.add(LoanApplication(**{**common, **fixture}))
+        created += 1
+    session.flush()
+    print(f"Application lifecycle fixtures: {created} created, {len(fixtures) - created} already existed.")
+
+
 def main():
     print(f"Target: {DATABASE_URL}  (local sandbox)")
     seed_permissions.main()
@@ -637,6 +736,7 @@ def main():
         seed_user(session, "MCT-0001", MEMBER_PASSWORD, UserRole.MEMBER, member=m1)
         seed_user(session, "MCT-0003", MEMBER_PASSWORD, UserRole.MEMBER, member=m3,
                   must_change_password=True)
+        seed_application_lifecycle_fixtures(session)
         session.commit()
     finally:
         session.close()

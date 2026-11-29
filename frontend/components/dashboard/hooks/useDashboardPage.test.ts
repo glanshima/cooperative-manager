@@ -9,14 +9,19 @@ import {
   getMySavings,
   getNotifications,
   getSettings,
+  cancelApplication,
+  rescheduleApplication,
+  suspendLoanApplication,
+  resumeLoanApplication,
   listLoanApplications,
   listLoans,
   listLoanTypes,
   listRepaymentsForLoan,
   submitLoanApplication,
   submitRepayment,
+  reapplyLoanApplication,
 } from "@/lib/api";
-import type { CurrentUser, Loan, Settings } from "@/lib/api";
+import type { CurrentUser, Loan, LoanApplication, Settings } from "@/lib/api";
 
 import { useDashboardPage } from "./useDashboardPage";
 
@@ -37,6 +42,8 @@ vi.mock("@/lib/api", () => ({
   submitRepayment: vi.fn(),
   cancelApplication: vi.fn(),
   rescheduleApplication: vi.fn(),
+  suspendLoanApplication: vi.fn(),
+  resumeLoanApplication: vi.fn(),
   reapplyLoanApplication: vi.fn(),
 }));
 
@@ -51,8 +58,13 @@ const listLoanApplicationsMock = vi.mocked(listLoanApplications);
 const listLoansMock = vi.mocked(listLoans);
 const listLoanTypesMock = vi.mocked(listLoanTypes);
 const submitLoanApplicationMock = vi.mocked(submitLoanApplication);
+const reapplyLoanApplicationMock = vi.mocked(reapplyLoanApplication);
 const fileToBase64Mock = vi.mocked(fileToBase64);
 const submitRepaymentMock = vi.mocked(submitRepayment);
+const cancelMock = vi.mocked(cancelApplication);
+const rescheduleMock = vi.mocked(rescheduleApplication);
+const suspendMock = vi.mocked(suspendLoanApplication);
+const resumeMock = vi.mocked(resumeLoanApplication);
 
 const user: CurrentUser = {
   id: "user-1",
@@ -195,6 +207,11 @@ describe("useDashboardPage application submission", () => {
     getSettingsMock.mockResolvedValue(settings);
     listLoanApplicationsMock.mockResolvedValue([]);
     listLoansMock.mockResolvedValue([]);
+    listRepaymentsForLoanMock.mockResolvedValue([]);
+    cancelMock.mockResolvedValue({} as LoanApplication);
+    rescheduleMock.mockResolvedValue({} as LoanApplication);
+    suspendMock.mockResolvedValue({} as LoanApplication);
+    resumeMock.mockResolvedValue({} as LoanApplication);
     listLoanTypesMock.mockResolvedValue([
       {
         id: "type-1",
@@ -207,12 +224,82 @@ describe("useDashboardPage application submission", () => {
     ]);
   });
 
+  it("opens one wizard idempotently and discards a cancelled draft", async () => {
+    const { result } = renderHook(() => useDashboardPage(false, user, logout));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => {
+      result.current.apply.open();
+      result.current.apply.open();
+      result.current.apply.setField("loan_type_id", "type-1");
+      result.current.apply.setField("requested_amount", 50000);
+      result.current.apply.setField("payment_reference", "TRF-DRAFT");
+      result.current.apply.setReceiptFile(
+        new File(["receipt"], "draft.png", { type: "image/png" })
+      );
+    });
+    act(() => result.current.apply.goToStep(4));
+    expect(result.current.apply.showForm).toBe(true);
+    expect(result.current.apply.step).toBe(4);
+
+    act(() => result.current.apply.close());
+    expect(result.current.apply.showForm).toBe(false);
+    expect(result.current.apply.form.loan_type_id).toBe("");
+    expect(result.current.apply.form.requested_amount).toBe(0);
+    expect(result.current.apply.form.payment_reference).toBe("");
+    expect(result.current.apply.receiptFile).toBeNull();
+    expect(result.current.apply.step).toBe(1);
+
+    act(() => result.current.apply.open());
+    expect(result.current.apply.showForm).toBe(true);
+    expect(result.current.apply.step).toBe(1);
+    expect(result.current.apply.form.loan_type_id).toBe("");
+  });
+
+  it("clears the prior application id when a cancelled reapplication is reopened as new", async () => {
+    const { result } = renderHook(() => useDashboardPage(false, user, logout));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    fileToBase64Mock.mockResolvedValue("cmVjZWlwdA==");
+    submitLoanApplicationMock.mockResolvedValue({} as any);
+
+    act(() => {
+      result.current.applications.onStartReapply({
+        id: "expired-app",
+        loan_type_id: "type-1",
+        requested_amount: "1000.00",
+      } as LoanApplication);
+    });
+    expect(result.current.apply.showForm).toBe(true);
+    expect(result.current.apply.step).toBe(1);
+    expect(result.current.apply.form.loan_type_id).toBe("type-1");
+    expect(result.current.apply.form.requested_amount).toBe(1000);
+
+    act(() => result.current.apply.close());
+    act(() => result.current.apply.open());
+    act(() => {
+      result.current.apply.setField("loan_type_id", "type-1");
+      result.current.apply.setField("requested_amount", 2000);
+      result.current.apply.setField("payment_reference", "TRF-NEW");
+      result.current.apply.setReceiptFile(
+        new File(["receipt"], "new.png", { type: "image/png" })
+      );
+    });
+    act(() => result.current.apply.goToStep(4));
+
+    await act(async () => {
+      await result.current.apply.submit({ preventDefault: () => {} } as any);
+    });
+
+    expect(submitLoanApplicationMock).toHaveBeenCalledOnce();
+    expect(reapplyLoanApplicationMock).not.toHaveBeenCalled();
+  });
+
   it("advances instead of submitting when Enter is pressed before review", async () => {
     const { result } = renderHook(() => useDashboardPage(false, user, logout));
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     act(() => {
-      result.current.apply.toggle();
+      result.current.apply.open();
       result.current.apply.setField("loan_type_id", "type-1");
       result.current.apply.setField("requested_amount", 50000);
       result.current.apply.setField("payment_reference", "TRF-ENTER-1");
@@ -237,6 +324,89 @@ describe("useDashboardPage application submission", () => {
     });
     expect(result.current.apply.step).toBe(4);
     expect(submitLoanApplicationMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("useDashboardPage application scheduling", () => {
+  const application = {
+    id: "app-1",
+    loan_type_id: "type-1",
+    requested_amount: "1000.00",
+    requested_tenure_months: 6,
+    preferred_disbursement_date: "2026-12-15",
+    status: "pending",
+    payment_status: "verified",
+    fee_expires_on: "2026-12-31",
+    can_reapply: false,
+  } as unknown as LoanApplication;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getMyMemberRecordMock.mockResolvedValue({ id: "member-1" } as any);
+    getMySavingsMock.mockResolvedValue({} as any);
+    getMyDeductionsMock.mockResolvedValue({} as any);
+    getMemberLoanBalanceMock.mockResolvedValue({} as any);
+    getNotificationsMock.mockResolvedValue({ items: [], total: 0, unread_count: 0 });
+    getSettingsMock.mockResolvedValue(settings);
+    listLoanApplicationsMock.mockResolvedValue([application]);
+    listLoansMock.mockResolvedValue([]);
+    listLoanTypesMock.mockResolvedValue([]);
+    cancelMock.mockResolvedValue({ ...application, status: "cancelled" });
+    rescheduleMock.mockResolvedValue({ ...application, preferred_disbursement_date: "2027-01-10" });
+    suspendMock.mockResolvedValue({ ...application, status: "suspended" });
+    resumeMock.mockResolvedValue(application);
+  });
+
+  it("changes only the preferred date without cancelling the application", async () => {
+    const { result } = renderHook(() => useDashboardPage(false, user, logout));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => {
+      result.current.applications.startScheduleAction({ kind: "reschedule", application });
+      result.current.applications.setScheduleDate("2027-01-10");
+    });
+    await act(async () => result.current.applications.submitScheduleAction());
+
+    expect(rescheduleMock).toHaveBeenCalledWith("app-1", "2027-01-10");
+    expect(cancelMock).not.toHaveBeenCalled();
+    expect(result.current.applications.scheduleAction).toBeNull();
+  });
+
+  it("suspends the same application within its fee year", async () => {
+    const { result } = renderHook(() => useDashboardPage(false, user, logout));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => {
+      result.current.applications.startScheduleAction({ kind: "suspend", application });
+      result.current.applications.setScheduleDate("2026-12-20");
+    });
+    await act(async () => result.current.applications.submitScheduleAction());
+
+    expect(suspendMock).toHaveBeenCalledWith("app-1", "2026-12-20");
+    expect(cancelMock).not.toHaveBeenCalled();
+    expect(result.current.feedback.success).toContain("suspended until 2026-12-20");
+  });
+
+  it("cancels only after the explicit forfeiture confirmation", async () => {
+    const { result } = renderHook(() => useDashboardPage(false, user, logout));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.applications.startScheduleAction({ kind: "cancel", application }));
+    expect(cancelMock).not.toHaveBeenCalled();
+    await act(async () => result.current.applications.submitScheduleAction());
+
+    expect(cancelMock).toHaveBeenCalledWith("app-1");
+    expect(result.current.feedback.success).toContain("fee has been forfeited");
+  });
+
+  it("resumes a suspended application by its existing id", async () => {
+    const { result } = renderHook(() => useDashboardPage(false, user, logout));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => result.current.applications.onResume("app-1"));
+
+    expect(resumeMock).toHaveBeenCalledWith("app-1");
+    expect(suspendMock).not.toHaveBeenCalled();
   });
 });
 

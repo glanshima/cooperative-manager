@@ -13,6 +13,8 @@ const FILTER_LABELS = {
 const VIEWS = [
   { key: "pending", label: "Pending" },
   { key: "approved", label: "Approved / awaiting disbursement" },
+  { key: "suspended", label: "Suspended" },
+  { key: "expired", label: "Expired / fee forfeited" },
   { key: "rejected", label: "Rejected" },
   { key: "cancelled", label: "Cancelled" },
   { key: "all", label: "All" },

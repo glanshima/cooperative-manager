@@ -15,6 +15,8 @@ export type ApplicationQueueFilter =
   | "payment"
   | "pending"
   | "approved"
+  | "suspended"
+  | "expired"
   | "rejected"
   | "cancelled"
   | "all";
@@ -24,6 +26,8 @@ const APPLICATION_VIEWS: ApplicationQueueFilter[] = [
   "payment",
   "pending",
   "approved",
+  "suspended",
+  "expired",
   "rejected",
   "cancelled",
   "all",

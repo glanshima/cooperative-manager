@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DashboardPageModel } from "../hooks/useDashboardPage";
@@ -62,6 +63,7 @@ function makeModel(overrides: Record<string, unknown> = {}): DashboardPageModel 
       activity: [],
     },
     feedback: { error: null, success: null },
+    apply: { showForm: false, open: vi.fn(), close: vi.fn() },
     ...overrides,
   } as unknown as DashboardPageModel;
 }
@@ -89,6 +91,28 @@ describe("DashboardView header", () => {
   });
 });
 
+describe("DashboardView loan application entry points", () => {
+  it("uses the same explicit opener from Quick Actions and the Loans section", async () => {
+    const user = userEvent.setup();
+    const open = vi.fn();
+    render(
+      <DashboardView
+        model={makeModel({
+          loansEnabled: true,
+          applications: { items: [] },
+          loans: { items: [] },
+          apply: { showForm: false, open, close: vi.fn() },
+        })}
+      />
+    );
+
+    await user.click(screen.getByRole("link", { name: "Apply for a loan" }));
+    await user.click(screen.getByRole("button", { name: "Apply for a loan" }));
+
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("DashboardView summary", () => {
   it("shows the server's savings, loan and deduction figures", () => {
     render(
@@ -98,7 +122,7 @@ describe("DashboardView summary", () => {
           deductionsEnabled: true,
           applications: { items: [] },
           loans: { items: [] },
-          apply: { showForm: false, toggle: vi.fn() },
+          apply: { showForm: false, open: vi.fn(), close: vi.fn() },
           summary: {
             savings: { member_id: "member-1", savings_balance: "16000.00", months_contributed: 3 },
             loanBalance: {
