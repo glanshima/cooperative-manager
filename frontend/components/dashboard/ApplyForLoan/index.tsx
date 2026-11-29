@@ -417,6 +417,7 @@ export default function ApplyForLoan({
               <span className={styles.actionSpacer} />
               {apply.step < 4 ? (
                 <button
+                  key="continue"
                   type="button"
                   className="btn btn-primary"
                   onClick={() => apply.goToStep((apply.step + 1) as 2 | 3 | 4)}
@@ -425,7 +426,12 @@ export default function ApplyForLoan({
                   Continue
                 </button>
               ) : (
-                <button type="submit" className="btn btn-primary" disabled={apply.submitting}>
+                <button
+                  key="submit"
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={apply.submitting}
+                >
                   {apply.submitting ? "Submitting…" : "Submit application"}
                 </button>
               )}

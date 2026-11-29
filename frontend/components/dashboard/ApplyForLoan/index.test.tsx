@@ -1,10 +1,11 @@
+import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LoanType, Member } from "@/lib/api";
 import { EMPTY_APPLICATION_FORM } from "../hooks/useDashboardPage";
-import type { DashboardPageModel } from "../hooks/useDashboardPage";
+import type { DashboardPageModel, LoanApplicationStep } from "../hooks/useDashboardPage";
 import ApplyForLoan from ".";
 
 const loanType: LoanType = {
@@ -77,6 +78,36 @@ describe("ApplyForLoan wizard", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
     expect(apply.goToStep).toHaveBeenCalledWith(2);
+  });
+
+  it("does not submit when Continue opens the review step", async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn();
+    const receiptFile = new File(["receipt"], "receipt.png", { type: "image/png" });
+
+    function StatefulWizard() {
+      const [step, setStep] = useState<LoanApplicationStep>(3);
+      return (
+        <ApplyForLoan
+          apply={makeApply({
+            step,
+            goToStep: setStep,
+            submit,
+            form: { ...EMPTY_APPLICATION_FORM, payment_reference: "TRF-123" },
+            receiptFile,
+          })}
+          member={member}
+        />
+      );
+    }
+
+    render(<StatefulWizard />);
+    const continueButton = screen.getByRole("button", { name: "Continue" });
+    await user.click(continueButton);
+
+    const submitButton = screen.getByRole("button", { name: "Submit application" });
+    expect(submitButton).not.toBe(continueButton);
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it("shows estimated terms separately from the fee on the payout step", () => {
