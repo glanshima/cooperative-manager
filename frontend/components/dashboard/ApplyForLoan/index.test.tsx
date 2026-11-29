@@ -32,7 +32,8 @@ const member = {
 function makeApply(overrides: Partial<DashboardPageModel["apply"]> = {}): DashboardPageModel["apply"] {
   return {
     showForm: true,
-    toggle: vi.fn(),
+    open: vi.fn(),
+    close: vi.fn(),
     step: 1,
     goToStep: vi.fn(),
     error: null,
@@ -68,6 +69,20 @@ describe("ApplyForLoan wizard", () => {
     expect(screen.getByText("One loan fee: ₦2,500.00")).toBeInTheDocument();
     expect(screen.queryByText(/99\.00/)).not.toBeInTheDocument();
     expect(screen.getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("uses explicit open and close actions instead of toggling blindly", async () => {
+    const user = userEvent.setup();
+    const apply = makeApply({ showForm: false });
+    const { rerender } = render(<ApplyForLoan apply={apply} member={member} />);
+
+    await user.click(screen.getByRole("button", { name: "Apply for a loan" }));
+    expect(apply.open).toHaveBeenCalledOnce();
+    expect(apply.close).not.toHaveBeenCalled();
+
+    rerender(<ApplyForLoan apply={{ ...apply, showForm: true }} member={member} />);
+    await user.click(screen.getByRole("button", { name: "Cancel application" }));
+    expect(apply.close).toHaveBeenCalledOnce();
   });
 
   it("asks for confirmation before moving forward", async () => {

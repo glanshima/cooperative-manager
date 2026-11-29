@@ -6,7 +6,14 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session, joinedload
 
-from .. import cashbook, models, schemas, audit_service, notification_service
+from .. import (
+    audit_service,
+    cashbook,
+    loan_lifecycle,
+    models,
+    notification_service,
+    schemas,
+)
 from ..database import get_db
 from ..deps import (
     get_current_user,
@@ -217,6 +224,14 @@ def list_applications(
         # that go quiet (see self_conflict.py's read policy).
         conflicted_member_ids = get_conflicted_member_ids(db, current_user)
 
+    changed = loan_lifecycle.process_due_applications(
+        db,
+        member_id=current_user.member_id if current_user.role == models.UserRole.MEMBER else None,
+        request=request,
+    )
+    if changed:
+        db.commit()
+
     if status:
         query = query.filter(models.LoanApplication.status == status)
     if payment_status:
@@ -256,12 +271,16 @@ def get_application(
         db.query(models.LoanApplication)
         .options(joinedload(models.LoanApplication.member), joinedload(models.LoanApplication.loan_type))
         .filter(models.LoanApplication.id == application_id)
+        .with_for_update(of=models.LoanApplication)
         .first()
     )
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
 
     _assert_can_view(application, current_user, db)
+    if loan_lifecycle.apply_due_lifecycle(db, application, request=request):
+        db.commit()
+        db.refresh(application)
     conflicted = application.member_id in get_conflicted_member_ids(db, current_user)
     if conflicted:
         log_conflicted_view(
@@ -323,12 +342,20 @@ def verify_payment(
     terminal_application_status = previous_application_status in (
         models.LoanApplicationStatus.CANCELLED,
         models.LoanApplicationStatus.REJECTED,
+        models.LoanApplicationStatus.SUSPENDED,
+        models.LoanApplicationStatus.EXPIRED,
     )
+    verified_at = datetime.utcnow()
     application.payment_verified_by_user_id = current_user.id
-    application.payment_verified_at = datetime.utcnow()
+    application.payment_verified_at = verified_at
 
     if payload.approved:
         application.payment_status = models.PaymentVerificationStatus.VERIFIED
+        application.fee_expires_on = loan_lifecycle.fee_expiry_for_payment(
+            _get_or_create_settings(db), verified_at
+        )
+        if previous_application_status == models.LoanApplicationStatus.CANCELLED:
+            application.fee_forfeited_at = verified_at
         try:
             cashbook.post_application_fee(db, application, actor_id=current_user.id)
         except cashbook.CashbookError as exc:
@@ -355,6 +382,7 @@ def verify_payment(
         if not payload.rejection_reason:
             raise HTTPException(status_code=400, detail="rejection_reason is required when rejecting a payment")
         application.payment_status = models.PaymentVerificationStatus.REJECTED
+        application.fee_expires_on = None
         application.payment_rejection_reason = payload.rejection_reason
         if not terminal_application_status:
             # An invalid payment means a non-terminal application can't proceed.
@@ -397,6 +425,9 @@ def verify_payment(
         new_values={
             "payment_status": application.payment_status.value,
             "application_status": application.status.value,
+            "fee_expires_on": application.fee_expires_on.isoformat()
+            if application.fee_expires_on
+            else None,
         },
         reason=payload.rejection_reason,
         request=request,
@@ -479,10 +510,21 @@ def decide_application(
         request=request,
     )
 
+    loan_lifecycle.apply_due_lifecycle(db, application, request=request)
     if application.payment_status != models.PaymentVerificationStatus.VERIFIED:
         raise HTTPException(
             status_code=400,
             detail="This application's loan-form payment must be verified before a decision can be made",
+        )
+    if application.status == models.LoanApplicationStatus.EXPIRED:
+        raise HTTPException(
+            status_code=400,
+            detail="This application's fee expired after its financial year closed. A new application and fee are required.",
+        )
+    if application.status == models.LoanApplicationStatus.SUSPENDED:
+        raise HTTPException(
+            status_code=400,
+            detail="This application is suspended and cannot be decided until it resumes.",
         )
     if application.status != models.LoanApplicationStatus.PENDING:
         raise HTTPException(status_code=400, detail="This application has already been decided")
@@ -685,6 +727,17 @@ def disburse_application(
         request=request,
     )
 
+    loan_lifecycle.apply_due_lifecycle(db, application, request=request)
+    if application.status == models.LoanApplicationStatus.EXPIRED:
+        raise HTTPException(
+            status_code=400,
+            detail="This application's fee expired after its financial year closed. A new application and fee are required.",
+        )
+    if application.status == models.LoanApplicationStatus.SUSPENDED:
+        raise HTTPException(
+            status_code=400,
+            detail="This application is suspended and cannot be disbursed until it resumes.",
+        )
     if application.status != models.LoanApplicationStatus.APPROVED:
         raise HTTPException(status_code=400, detail="Only approved applications can be disbursed")
     if application.resulting_loan_id:
@@ -940,18 +993,29 @@ def cancel_application(
     if application.member_id != current_user.member_id:
         raise HTTPException(status_code=403, detail="You can only cancel your own applications")
 
-    cancellable = application.status == models.LoanApplicationStatus.PENDING or (
-        application.status == models.LoanApplicationStatus.APPROVED and not application.resulting_loan_id
-    )
+    loan_lifecycle.apply_due_lifecycle(db, application, request=request)
+    cancellable = application.status in (
+        models.LoanApplicationStatus.PENDING,
+        models.LoanApplicationStatus.APPROVED,
+        models.LoanApplicationStatus.SUSPENDED,
+    ) and not application.resulting_loan_id
     if not cancellable:
         raise HTTPException(
             status_code=400,
-            detail="This application can no longer be cancelled (already disbursed, rejected, or cancelled).",
+            detail="This application can no longer be cancelled (already disbursed, rejected, expired, or cancelled).",
         )
 
     previous_application_status = application.status.value
     application.status = models.LoanApplicationStatus.CANCELLED
     application.cancelled_at = datetime.utcnow()
+    if (
+        application.payment_status == models.PaymentVerificationStatus.VERIFIED
+        and application.fee_forfeited_at is None
+    ):
+        application.fee_forfeited_at = application.cancelled_at
+    application.suspended_at = None
+    application.suspended_until = None
+    application.resume_status = None
     # Approved-but-undisbursed applications still owed staff a payout, so
     # the queue must not silently lose them.
     notification_service.notify_staff(
@@ -963,10 +1027,13 @@ def cancel_application(
             f"{application.member.name} cancelled their "
             f"{application.loan_type.name} application for "
             f"{application.approved_amount or application.requested_amount}. "
-            f"The loan-form fee is not refunded."
+            "Any verified loan fee is forfeited and will not be refunded or reused."
         ),
         link_path="/admin/loan-applications",
     )
+    cancellation_values = {"application_status": application.status.value}
+    if application.fee_forfeited_at:
+        cancellation_values["fee_forfeited_at"] = application.fee_forfeited_at.isoformat()
     audit_service.stage_event(
         db,
         actor=current_user,
@@ -975,7 +1042,7 @@ def cancel_application(
         entity_type="loan_application",
         entity_id=str(application.id),
         previous_values={"application_status": previous_application_status},
-        new_values={"application_status": application.status.value},
+        new_values=cancellation_values,
         request=request,
     )
     result = _to_detail_schema(application)
@@ -985,6 +1052,174 @@ def cancel_application(
         db.commit()
     db.refresh(application)
     return result
+
+
+@router.post("/{application_id}/suspend", response_model=schemas.LoanApplicationOutWithDetails)
+def suspend_application(
+    application_id: uuid.UUID,
+    payload: schemas.SuspendLoanApplicationRequest,
+    request: Request,
+    current_user: models.User = Depends(require_password_already_changed),
+    db: Session = Depends(get_db),
+    idem: IdempotencyContext = Depends(idempotency_check),
+):
+    if idem.cached_response is not None:
+        return idem.cached_response
+    if current_user.role != models.UserRole.MEMBER or not current_user.member_id:
+        raise HTTPException(status_code=403, detail="Only members can suspend their own applications")
+
+    application = (
+        db.query(models.LoanApplication)
+        .options(joinedload(models.LoanApplication.member), joinedload(models.LoanApplication.loan_type))
+        .filter(models.LoanApplication.id == application_id)
+        .with_for_update(of=models.LoanApplication)
+        .first()
+    )
+    if not application:
+        raise HTTPException(status_code=404, detail="Application not found")
+    if application.member_id != current_user.member_id:
+        raise HTTPException(status_code=403, detail="You can only suspend your own applications")
+
+    loan_lifecycle.apply_due_lifecycle(db, application, request=request)
+    if application.status not in (
+        models.LoanApplicationStatus.PENDING,
+        models.LoanApplicationStatus.APPROVED,
+    ) or application.resulting_loan_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Only pending or approved, undisbursed applications can be suspended.",
+        )
+    if application.payment_status != models.PaymentVerificationStatus.VERIFIED:
+        raise HTTPException(
+            status_code=400,
+            detail="The loan fee must be verified before the application can be suspended.",
+        )
+    if application.fee_expires_on is None:
+        if application.payment_verified_at is None:
+            raise HTTPException(
+                status_code=400,
+                detail="This application has no recorded fee-payment year. Contact the cooperative office.",
+            )
+        settings = db.query(models.Settings).first()
+        if settings is None:
+            raise HTTPException(
+                status_code=400,
+                detail="The cooperative's financial-year settings are missing. Contact the office.",
+            )
+        application.fee_expires_on = loan_lifecycle.fee_expiry_for_payment(
+            settings, application.payment_verified_at
+        )
+
+    today = date.today()
+    if payload.resume_on <= today:
+        raise HTTPException(status_code=400, detail="The suspension end date must be in the future.")
+    if payload.resume_on > application.fee_expires_on:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "The suspension cannot extend beyond the fee's financial year, which ends "
+                f"on {application.fee_expires_on.isoformat()}."
+            ),
+        )
+
+    previous_status = application.status.value
+    application.status = models.LoanApplicationStatus.SUSPENDED
+    application.suspended_at = datetime.utcnow()
+    application.suspended_until = payload.resume_on
+    application.resume_status = previous_status
+
+    notification_service.notify_member(
+        db,
+        application.member,
+        category=models.NotificationCategory.LOAN,
+        title="Loan application suspended",
+        body=(
+            f"Your {application.loan_type.name} application is suspended until "
+            f"{payload.resume_on.isoformat()}. The verified fee remains available only through "
+            f"{application.fee_expires_on.isoformat()}."
+        ),
+        link_path="/dashboard",
+    )
+    notification_service.notify_staff(
+        db,
+        permission_code="loan.review",
+        category=models.NotificationCategory.LOAN,
+        title="Loan application suspended",
+        body=(
+            f"{application.member.name} suspended their {application.loan_type.name} "
+            f"application until {payload.resume_on.isoformat()}."
+        ),
+        link_path="/admin/loan-applications?queue=suspended",
+    )
+    audit_service.stage_event(
+        db,
+        actor=current_user,
+        event_type="loan_application.suspended",
+        action="suspend",
+        entity_type="loan_application",
+        entity_id=str(application.id),
+        previous_values={"application_status": previous_status},
+        new_values={
+            "application_status": application.status.value,
+            "suspended_until": payload.resume_on.isoformat(),
+            "resume_status": previous_status,
+            "fee_expires_on": application.fee_expires_on.isoformat(),
+        },
+        request=request,
+    )
+    result = _to_detail_schema(application)
+    if idem.key:
+        idem.store(result.model_dump(mode="json"), status_code=200)
+    else:
+        db.commit()
+    db.refresh(application)
+    return result
+
+
+@router.post("/{application_id}/resume", response_model=schemas.LoanApplicationOutWithDetails)
+def resume_application(
+    application_id: uuid.UUID,
+    request: Request,
+    current_user: models.User = Depends(require_password_already_changed),
+    db: Session = Depends(get_db),
+    idem: IdempotencyContext = Depends(idempotency_check),
+):
+    if idem.cached_response is not None:
+        return idem.cached_response
+    if current_user.role != models.UserRole.MEMBER or not current_user.member_id:
+        raise HTTPException(status_code=403, detail="Only members can resume their own applications")
+
+    application = (
+        db.query(models.LoanApplication)
+        .options(joinedload(models.LoanApplication.member), joinedload(models.LoanApplication.loan_type))
+        .filter(models.LoanApplication.id == application_id)
+        .with_for_update(of=models.LoanApplication)
+        .first()
+    )
+    if not application:
+        raise HTTPException(status_code=404, detail="Application not found")
+    if application.member_id != current_user.member_id:
+        raise HTTPException(status_code=403, detail="You can only resume your own applications")
+
+    changed = loan_lifecycle.apply_due_lifecycle(db, application, request=request)
+    if application.status != models.LoanApplicationStatus.SUSPENDED:
+        if not changed:
+            raise HTTPException(status_code=400, detail="This application is not suspended")
+        result = _to_detail_schema(application)
+        if idem.key:
+            idem.store(result.model_dump(mode="json"), status_code=200)
+        else:
+            db.commit()
+        db.refresh(application)
+        return result
+
+    raise HTTPException(
+        status_code=400,
+        detail=(
+            "This application remains suspended until "
+            f"{application.suspended_until.isoformat()} and will resume automatically then."
+        ),
+    )
 
 
 @router.post("/{application_id}/reschedule", response_model=schemas.LoanApplicationOutWithDetails)
@@ -1016,13 +1251,18 @@ def reschedule_application(
     if application.member_id != current_user.member_id:
         raise HTTPException(status_code=403, detail="You can only reschedule your own applications")
 
-    reschedulable = application.status == models.LoanApplicationStatus.PENDING or (
-        application.status == models.LoanApplicationStatus.APPROVED and not application.resulting_loan_id
-    )
+    loan_lifecycle.apply_due_lifecycle(db, application, request=request)
+    reschedulable = application.status in (
+        models.LoanApplicationStatus.PENDING,
+        models.LoanApplicationStatus.APPROVED,
+    ) and not application.resulting_loan_id
     if not reschedulable:
         raise HTTPException(
             status_code=400,
-            detail="This application can no longer be rescheduled (already disbursed, rejected, or cancelled).",
+            detail=(
+                "This application can no longer be rescheduled (already disbursed, rejected, "
+                "suspended, expired, or cancelled)."
+            ),
         )
 
     previous_disbursement_date = application.preferred_disbursement_date
@@ -1058,25 +1298,35 @@ def reapply(
     current_user: models.User = Depends(require_password_already_changed),
     db: Session = Depends(get_db),
 ):
-    """Creates a brand new LoanApplication referencing a rejected one.
-    Always requires fresh payment proof -- the original payment was
-    already consumed by the application it was submitted with. Blocked
-    if the admin marked the original as can_reapply=False (genuine
-    non-qualification, not a fixable mistake)."""
+    """Creates a new application from a rejected or fee-expired one.
+    Always requires fresh payment proof: rejected applications consumed
+    their fee, and an expired fee is forfeited and cannot be reused."""
     if current_user.role != models.UserRole.MEMBER or not current_user.member_id:
         raise HTTPException(status_code=403, detail="Only members can reapply")
 
     original = (
         db.query(models.LoanApplication)
+        .options(
+            joinedload(models.LoanApplication.member),
+            joinedload(models.LoanApplication.loan_type),
+        )
         .filter(models.LoanApplication.id == application_id)
+        .with_for_update(of=models.LoanApplication)
         .first()
     )
     if not original:
         raise HTTPException(status_code=404, detail="Original application not found")
     if original.member_id != current_user.member_id:
         raise HTTPException(status_code=403, detail="You can only reapply from your own applications")
-    if original.status != models.LoanApplicationStatus.REJECTED:
-        raise HTTPException(status_code=400, detail="Only rejected applications can be reapplied from")
+    loan_lifecycle.apply_due_lifecycle(db, original, request=request)
+    if original.status not in (
+        models.LoanApplicationStatus.REJECTED,
+        models.LoanApplicationStatus.EXPIRED,
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Only rejected or fee-expired applications can be reapplied from",
+        )
     if not original.can_reapply:
         raise HTTPException(
             status_code=403,

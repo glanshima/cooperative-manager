@@ -34,7 +34,7 @@ export default function ApplyForLoan({
     <button
       type="button"
       className={`btn ${apply.showForm ? "btn-secondary" : "btn-primary"}`}
-      onClick={apply.toggle}
+      onClick={apply.showForm ? apply.close : apply.open}
       aria-expanded={apply.showForm}
       aria-controls="loan-application-form"
       disabled={apply.submitting}

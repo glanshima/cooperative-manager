@@ -197,6 +197,8 @@ describe("useLoanApplicationsPage queue presets", () => {
   it.each([
     ["pending", { status: "pending" }],
     ["approved", { status: "approved", undisbursed_only: true }],
+    ["suspended", { status: "suspended" }],
+    ["expired", { status: "expired" }],
     ["rejected", { status: "rejected" }],
     ["cancelled", { status: "cancelled" }],
     ["all", undefined],

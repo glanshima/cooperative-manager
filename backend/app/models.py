@@ -1128,6 +1128,8 @@ class NotificationPreference(Base):
 class LoanApplicationStatus(str, enum.Enum):
     PENDING = "pending"
     APPROVED = "approved"
+    SUSPENDED = "suspended"
+    EXPIRED = "expired"
     REJECTED = "rejected"
     CANCELLED = "cancelled"
 
@@ -1177,6 +1179,19 @@ class LoanApplication(Base):
             "approved_interest_spread_months IS NULL OR approved_interest_spread_months > 0",
             name="ck_loan_applications_approved_interest_spread_months_positive",
         ),
+        CheckConstraint(
+            "resume_status IS NULL OR resume_status IN ('pending', 'approved')",
+            name="ck_loan_applications_resume_status_valid",
+        ),
+        CheckConstraint(
+            "suspended_until IS NULL OR fee_expires_on IS NULL OR suspended_until <= fee_expires_on",
+            name="ck_loan_applications_suspension_within_fee_year",
+        ),
+        CheckConstraint(
+            "(suspended_at IS NULL AND suspended_until IS NULL AND resume_status IS NULL) "
+            "OR (suspended_at IS NOT NULL AND suspended_until IS NOT NULL AND resume_status IS NOT NULL)",
+            name="ck_loan_applications_suspension_fields_complete",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -1220,22 +1235,18 @@ class LoanApplication(Base):
     alternate_account_name = Column(String, nullable=True)
     alternate_account_number = Column(String, nullable=True)
 
-    # Cancellation: a member can cancel (forfeiting the form fee -- no
-    # refund) any application that hasn't been disbursed yet, i.e. still
-    # PENDING, or APPROVED but resulting_loan_id is still null. Once
-    # cancelled, cancelled_at records when; the fee is simply not
-    # refunded (no separate "forfeited" flag needed -- CANCELLED status
-    # itself implies it).
+    # Cancellation forfeits a verified fee without a refund. Suspension is
+    # reversible within the fee's payment year; expiry forfeits it after that.
     cancelled_at = Column(DateTime, nullable=True)
+    suspended_at = Column(DateTime, nullable=True)
+    suspended_until = Column(Date, nullable=True)
+    resume_status = Column(String(16), nullable=True)
+    fee_expires_on = Column(Date, nullable=True)
+    fee_forfeited_at = Column(DateTime, nullable=True)
 
-    # Reapply: when an admin rejects a loan DECISION (not a payment
-    # rejection -- those can't be reapplied without a fresh application
-    # regardless), they choose whether the member may submit a fresh
-    # application referencing this one. Defaults to True (the common
-    # case -- fixable issues like wrong amount) so an admin only has to
-    # deliberately flip it for genuine non-qualification cases. A
-    # reapplication is a brand new LoanApplication row (new payment
-    # required) -- reapplied_from_id just links back for traceability.
+    # Reapply: rejected decisions and fee-expired applications may link to
+    # a fresh application. The original fee is never reused, and
+    # reapplied_from_id preserves the traceability chain.
     can_reapply = Column(Boolean, nullable=False, default=True)
     reapplied_from_id = Column(
         UUID(as_uuid=True), ForeignKey("loan_applications.id"), nullable=True

@@ -114,6 +114,8 @@ def test_payment_review_preserves_terminal_application_status(
     assert application.cancelled_at == original_cancelled_at
     assert application.payment_verified_by_user_id == admin.id
     assert application.payment_verified_at is not None
+    if approved and application_status == models.LoanApplicationStatus.CANCELLED:
+        assert application.fee_forfeited_at == application.payment_verified_at
     if not approved:
         assert application.payment_rejection_reason == "Receipt unreadable"
 

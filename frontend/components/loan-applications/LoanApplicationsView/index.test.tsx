@@ -23,7 +23,7 @@ function makeModel(current: LoanApplicationsPageModel["filter"]["current"] = "pe
 }
 
 describe("LoanApplicationsView", () => {
-  it("offers the five admin views and defaults to Pending", async () => {
+  it("offers the seven admin views and defaults to Pending", async () => {
     const user = userEvent.setup();
     const { model, set } = makeModel();
 
@@ -36,6 +36,8 @@ describe("LoanApplicationsView", () => {
     expect(
       screen.getByRole("button", { name: "Approved / awaiting disbursement" })
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Suspended" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Expired / fee forfeited" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Rejected" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancelled" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "All" })).toBeInTheDocument();

@@ -27,15 +27,36 @@ export default function ApplicationReviewPanel({
 
   const readOnly = Boolean(expanded.conflicted);
   const paymentComplete = expanded.payment_status === "verified";
+  const resumesApproved =
+    expanded.status === "suspended" && expanded.resume_status === "approved";
   const decisionComplete =
-    expanded.status === "approved" || (expanded.status === "rejected" && paymentComplete);
+    expanded.status === "approved" ||
+    resumesApproved ||
+    (expanded.status === "rejected" && paymentComplete);
   const disbursementComplete = Boolean(expanded.resulting_loan_id);
-  const currentStage = disbursementComplete || expanded.status === "approved"
+  const currentStage = disbursementComplete || expanded.status === "approved" || resumesApproved
     ? 3
     : paymentComplete
       ? 2
       : 1;
-  const stopped = expanded.status === "rejected" || expanded.status === "cancelled";
+  const stopped =
+    expanded.status === "rejected" ||
+    expanded.status === "cancelled" ||
+    expanded.status === "expired";
+  const decisionStage =
+    expanded.status === "approved"
+      ? "Approved"
+      : expanded.status === "rejected"
+        ? paymentComplete
+          ? "Rejected"
+          : "Not reached"
+        : expanded.status === "cancelled"
+          ? "Cancelled"
+          : expanded.status === "expired"
+            ? "Expired"
+            : expanded.status === "suspended"
+              ? `${resumesApproved ? "Approved; " : ""}suspended until ${expanded.suspended_until || "resume date"}`
+              : "Awaiting decision";
   const stages = [
     {
       label: "Review and verify",
@@ -44,27 +65,20 @@ export default function ApplicationReviewPanel({
     },
     {
       label: "Approve or reject",
-      detail:
-        expanded.status === "approved"
-          ? "Approved"
-          : expanded.status === "rejected"
-            ? paymentComplete
-              ? "Rejected"
-              : "Not reached"
-            : expanded.status === "cancelled"
-              ? "Cancelled"
-              : "Awaiting decision",
+      detail: decisionStage,
       complete: decisionComplete,
     },
     {
       label: "Disburse",
       detail: disbursementComplete
         ? "Disbursed"
-        : expanded.status === "approved"
-          ? "Awaiting disbursement"
-          : stopped
-            ? "Not applicable"
-            : "Locked until approval",
+        : expanded.status === "suspended"
+          ? `Paused until ${expanded.suspended_until || "resume date"}`
+          : expanded.status === "approved"
+            ? "Awaiting disbursement"
+            : stopped
+              ? "Not applicable"
+              : "Locked until approval",
       complete: disbursementComplete,
     },
   ];
@@ -139,6 +153,30 @@ export default function ApplicationReviewPanel({
           <dt>Payment status</dt>
           <dd>{PAYMENT_STATUS_LABELS[expanded.payment_status]}</dd>
         </div>
+        {expanded.fee_expires_on && (
+          <div>
+            <dt>Fee valid through</dt>
+            <dd>{expanded.fee_expires_on}</dd>
+          </div>
+        )}
+        {expanded.status === "suspended" && (
+          <>
+            <div>
+              <dt>Suspended until</dt>
+              <dd>{expanded.suspended_until}</dd>
+            </div>
+            <div>
+              <dt>Resume stage</dt>
+              <dd>{expanded.resume_status || "Pending"}</dd>
+            </div>
+          </>
+        )}
+        {expanded.fee_forfeited_at && (
+          <div>
+            <dt>Fee forfeiture</dt>
+            <dd>Forfeited on {expanded.fee_forfeited_at.slice(0, 10)}</dd>
+          </div>
+        )}
         <div className={styles.full}>
           <dt>Payout account</dt>
           <dd>
@@ -340,9 +378,25 @@ export default function ApplicationReviewPanel({
         </section>
       )}
 
+      {expanded.status === "suspended" && (
+        <p className={`${styles.notice} ${styles.warning}`}>
+          Suspended until {expanded.suspended_until}. It will resume automatically at its previous{" "}
+          {expanded.resume_status || "workflow"} stage without another fee payment. No review or
+          disbursement action is available until then.
+        </p>
+      )}
+
+      {expanded.status === "expired" && (
+        <p className={`${styles.notice} ${styles.danger}`}>
+          The fee year closed on {expanded.fee_expires_on}. The unused fee was forfeited, so no loan
+          can be disbursed from this application. The member may submit a new application and fee.
+        </p>
+      )}
+
       {(expanded.status === "rejected" || expanded.status === "cancelled") && (
         <p className={`${styles.notice} ${styles.danger}`}>
           This application was {expanded.status}. No loan can be disbursed from it.
+          {expanded.fee_forfeited_at && " Any verified fee was forfeited and cannot be reused."}
         </p>
       )}
 

@@ -18,6 +18,8 @@ import {
   submitFeePayment,
   cancelApplication,
   rescheduleApplication,
+  suspendLoanApplication,
+  resumeLoanApplication,
   reapplyLoanApplication,
   LoanApplication,
   LoanType,
@@ -63,6 +65,11 @@ export type DashboardActivityItem = {
   status: string | null;
 };
 
+export type ApplicationScheduleAction =
+  | { kind: "reschedule"; application: LoanApplication }
+  | { kind: "suspend"; application: LoanApplication }
+  | { kind: "cancel"; application: LoanApplication };
+
 export const EMPTY_APPLICATION_FORM: LoanApplicationFormValues = {
   loan_type_id: "",
   requested_amount: 0,
@@ -95,6 +102,11 @@ export function useDashboardPage(authLoading: boolean, user: CurrentUser | null,
   const [applicationStep, setApplicationStep] = useState<LoanApplicationStep>(1);
   const [applicationError, setApplicationError] = useState<string | null>(null);
   const [applicationSubmitting, setApplicationSubmitting] = useState(false);
+  const [scheduleAction, setScheduleAction] = useState<ApplicationScheduleAction | null>(null);
+  const [scheduleDate, setScheduleDate] = useState("");
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [scheduleSubmitting, setScheduleSubmitting] = useState(false);
+  const scheduleInFlight = useRef(false);
 
   const [servicingLoanId, setServicingLoanId] = useState<string | null>(null);
   const [reapplyFromId, setReapplyFromId] = useState<string | null>(null);
@@ -184,12 +196,23 @@ export function useDashboardPage(authLoading: boolean, user: CurrentUser | null,
     setApplicationError(null);
   }
 
-  function toggleApplyForm() {
-    if (!showApplyForm) {
-      setApplicationStep(1);
-      setApplicationError(null);
-    }
-    setShowApplyForm((current) => !current);
+  function resetApplicationDraft() {
+    setForm(EMPTY_APPLICATION_FORM);
+    setReceiptFileState(null);
+    setApplicationStep(1);
+    setApplicationError(null);
+    setReapplyFromId(null);
+  }
+
+  function openApplyForm() {
+    if (showApplyForm) return;
+    resetApplicationDraft();
+    setShowApplyForm(true);
+  }
+
+  function closeApplyForm() {
+    resetApplicationDraft();
+    setShowApplyForm(false);
   }
 
   function validateApplicationStep(step: LoanApplicationStep): string | null {
@@ -311,29 +334,65 @@ export function useDashboardPage(authLoading: boolean, user: CurrentUser | null,
     setShowApplyForm(true);
   }
 
-  async function handleCancel(id: string) {
-    if (
-      !confirm(
-        "Cancel this application? Your loan-form fee will NOT be refunded. " +
-          "If you just want a different disbursement date, use Reschedule instead."
-      )
-    )
+  function startScheduleAction(action: ApplicationScheduleAction) {
+    setScheduleAction(action);
+    setScheduleDate(
+      action.kind === "suspend"
+        ? action.application.fee_expires_on || ""
+        : action.application.preferred_disbursement_date || ""
+    );
+    setScheduleError(null);
+  }
+
+  function closeScheduleAction() {
+    if (scheduleInFlight.current) return;
+    setScheduleAction(null);
+    setScheduleDate("");
+    setScheduleError(null);
+  }
+
+  async function submitScheduleAction() {
+    if (!scheduleAction || scheduleInFlight.current) return;
+    if (scheduleAction.kind !== "cancel" && !scheduleDate) {
+      setScheduleError("Choose a date.");
       return;
+    }
+
+    scheduleInFlight.current = true;
+    setScheduleSubmitting(true);
+    setScheduleError(null);
     setError(null);
+    setSuccess(null);
     try {
-      await cancelApplication(id);
+      const { kind, application } = scheduleAction;
+      if (kind === "cancel") {
+        await cancelApplication(application.id);
+        setSuccess("Application cancelled. Any verified fee has been forfeited.");
+      } else if (kind === "reschedule") {
+        await rescheduleApplication(application.id, scheduleDate);
+        setSuccess("Preferred disbursement date updated.");
+      } else {
+        await suspendLoanApplication(application.id, scheduleDate);
+        setSuccess(`Application suspended until ${scheduleDate}.`);
+      }
+      setScheduleAction(null);
+      setScheduleDate("");
+      setScheduleError(null);
       await refresh();
     } catch (e: any) {
-      setError(e.message);
+      setScheduleError(e.message);
+    } finally {
+      scheduleInFlight.current = false;
+      setScheduleSubmitting(false);
     }
   }
 
-  async function handleReschedule(id: string) {
-    const newDate = prompt("Enter your new preferred disbursement date (YYYY-MM-DD):");
-    if (!newDate) return;
+  async function handleResume(id: string) {
     setError(null);
+    setSuccess(null);
     try {
-      await rescheduleApplication(id, newDate);
+      await resumeLoanApplication(id);
+      setSuccess("Application resumed.");
       await refresh();
     } catch (e: any) {
       setError(e.message);
@@ -508,7 +567,8 @@ export function useDashboardPage(authLoading: boolean, user: CurrentUser | null,
     feedback: { error, success },
     apply: {
       showForm: showApplyForm,
-      toggle: toggleApplyForm,
+      open: openApplyForm,
+      close: closeApplyForm,
       step: applicationStep,
       goToStep: goToApplicationStep,
       error: applicationError,
@@ -534,8 +594,15 @@ export function useDashboardPage(authLoading: boolean, user: CurrentUser | null,
     },
     applications: {
       items: applications,
-      onReschedule: handleReschedule,
-      onCancel: handleCancel,
+      scheduleAction,
+      scheduleDate,
+      setScheduleDate,
+      scheduleError,
+      scheduleSubmitting,
+      startScheduleAction,
+      closeScheduleAction,
+      submitScheduleAction,
+      onResume: handleResume,
       onStartReapply: handleStartReapply,
     },
     loans: {

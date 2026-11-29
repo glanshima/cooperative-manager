@@ -73,12 +73,7 @@ export default function DashboardView({ model }: { model: DashboardPageModel }) 
               </div>
               <div className={styles.stack}>
                 <MembershipCard member={member} />
-                <QuickLinks
-                  loansEnabled={model.loansEnabled}
-                  onApplyForLoan={() => {
-                    if (!model.apply.showForm) model.apply.toggle();
-                  }}
-                />
+                <QuickLinks loansEnabled={model.loansEnabled} onApplyForLoan={model.apply.open} />
                 <NotificationsCard page={summary.notifications} />
               </div>
             </div>

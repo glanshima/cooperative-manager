@@ -11,7 +11,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Dict, List, Optional, Set
 
-from sqlalchemy import case, func
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from . import cashbook, models
@@ -294,7 +294,7 @@ def _dividends(db: Session) -> dict:
     }
 
 
-def _queues(db: Session, permissions: Set[str]) -> List[dict]:
+def _queues(db: Session, permissions: Set[str], today: date) -> List[dict]:
     """Work the officer can act on right now, each linking to its queue.
     The count is the authoritative workflow state, not a guess."""
     items: List[dict] = []
@@ -306,14 +306,34 @@ def _queues(db: Session, permissions: Set[str]) -> List[dict]:
             )
 
     if "loan.review" in permissions:
+        active_fee = or_(
+            models.LoanApplication.fee_expires_on.is_(None),
+            models.LoanApplication.fee_expires_on >= today,
+        )
         reviewable = (
             db.query(func.count(models.LoanApplication.id))
             .filter(
                 models.LoanApplication.status == models.LoanApplicationStatus.PENDING,
                 models.LoanApplication.payment_status
                 == models.PaymentVerificationStatus.VERIFIED,
+                active_fee,
             )
             .scalar()
+        )
+        suspended = (
+            db.query(func.count(models.LoanApplication.id))
+            .filter(
+                models.LoanApplication.status == models.LoanApplicationStatus.SUSPENDED,
+                models.LoanApplication.suspended_until > today,
+                active_fee,
+            )
+            .scalar()
+        )
+        add(
+            "applications_suspended",
+            "Loan applications suspended",
+            suspended or 0,
+            "/admin/loan-applications?queue=suspended",
         )
         add(
             "applications_review",
@@ -342,6 +362,10 @@ def _queues(db: Session, permissions: Set[str]) -> List[dict]:
             .filter(
                 models.LoanApplication.status == models.LoanApplicationStatus.APPROVED,
                 models.LoanApplication.resulting_loan_id.is_(None),
+                or_(
+                    models.LoanApplication.fee_expires_on.is_(None),
+                    models.LoanApplication.fee_expires_on >= today,
+                ),
             )
             .scalar()
         )
@@ -559,7 +583,7 @@ def build_dashboard(
         "dividends": _dividends(db)
         if dividends_enabled and "dividend.view" in perms
         else None,
-        "queues": _queues(db, perms),
+        "queues": _queues(db, perms, today),
         "activity": _activity(db) if "audit.view" in perms else None,
         "trend": _trend(db, today, perms),
     }
