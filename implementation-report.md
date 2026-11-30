@@ -1221,3 +1221,84 @@ All requested dashboard and terminology work is complete and locally verified. R
 ### 36.7 Status
 
 The approved loan-fee and staged-workflow scope is complete and locally verified, including the final Cashbook, historical-fee, Enter-key, rejected-payment-stage, mobile-target, fee-concurrency and locked-configuration regressions. Commit and push are authorized for this feature branch only; production migration and deployment remain unperformed. Unrelated controlled-remediation workstreams remain untouched.
+
+## 37. Independent balance visibility on the member dashboard (2026-11-30)
+
+Workstream D of the controlled remediation programme. Presentation-only: no backend, API or data changes. Approved scope is the pre-implementation assessment's decision 7.
+
+### 37.1 Behaviour
+
+- A "Show balances" control bar sits above the summary cards with three independent toggle buttons: **Savings**, **Loans**, **Deductions**. All default to visible; each button keeps a stable accessible name ("Savings balances"), carries `aria-pressed` = visible, shows an eye/eye-off icon plus its label, and is keyboard-operable.
+- Hiding a category replaces every live balance figure of that category with `••••••` at all repeated representations: SummaryCards, AccountOverview, ContributionCard (monthly amount, pending request, history, current-amount modal hint), MembershipCard "Monthly savings", and the LoansSection principal/instalment/balance/fee cells. Hidden amounts never remain in DOM text, accessible names or titles — a single funnel (`moneyText`/`maskedText`) guarantees this.
+- Derived comparisons are suppressed when either side is hidden: the AccountOverview savings-vs-loan bars and the "Savings cover your loan balance" note require both savings and loans visible; the deduction card's "· ₦X to savings" breakdown requires both deductions and savings visible.
+- Category labels, statuses, month counts, dates, links and action buttons stay usable while amounts are masked. Historical transaction amounts in Recent activity remain visible by approved decision — the toggles cover current balances, not transaction history.
+- Visibility state is **session-only**: three booleans in `sessionStorage` under `mact_balance_visibility`, never amounts; it survives navigation and reload within the tab and dies with the tab. A blocked or full session store degrades to in-memory state for the mount.
+- Outside the provider (older direct-render tests, any future unmounted surface) everything renders visible via a context fallback, so no existing component behaviour changed silently.
+
+### 37.2 Code
+
+- New `frontend/components/dashboard/BalanceVisibility/` — provider, `useBalanceVisibility`, `maskedText`/`moneyText`, `BalanceVisibilityControls`, and its own suite.
+- `DashboardView` wraps the member tree in `BalanceVisibilityProvider` and renders the controls; `SummaryCards`, `AccountOverview`, `ContributionCard`, `MembershipCard`, `LoansSection` consume the hook; `icons.tsx` gained `eye`/`eyeOff`; `dashboard.module.css` gained the toggle bar styles (44px minimum touch targets, 300ms transitions, pill `aria-pressed` state, wrapping row).
+- Tests: new `BalanceVisibility` suite (defaults, independence, booleans-only storage + remount rehydration, keyboard); three balance-visibility cases added to `DashboardView`; a masking case added to `LoansSection` (three standalone masks plus the composite "Due (••••••)" fee cell).
+
+### 37.3 Verification
+
+- **Focused frontend:** `BalanceVisibility` 4/4, `DashboardView` 8/8, `LoansSection` 5/5 passed standalone (folder-parallel runs hit the machine's known slow-jsdom first-test timeout, not a code defect).
+- **Full frontend:** `npm test` — 56/57 files passed; the single failure was the previously known parallel-load flake in `MemberSettlementPanel`, which passed when rerun standalone.
+- **TypeScript/build:** `npx tsc --noEmit` clean; `npm run build` completed (25 routes) while dev server and backend were live.
+- **Browser (localhost:3000, MCT-0001):** toggling Savings masked the savings stat, overview row, membership "Monthly savings" and removed the "to savings" breakdown while loan/deduction figures stayed; toggling Loans masked all 16 loan figures including the loans table and removed the comparison bars; toggling Deductions masked only the deduction total, leaving status and month text. Recent-activity amounts stayed visible. `sessionStorage` held exactly `{"savings":true,"loans":false,"deductions":false}` (no digits beyond the booleans' context), and a page reload rehydrated the same pressed states. All three toggles measured 44px tall; the control bar wraps cleanly at narrow width.
+
+### 37.4 Status
+
+Implemented and locally verified; not committed. Production migration and deployment are out of scope for this workstream (presentation-only).
+
+## 38. Member profile pictures and avatar fallback (2026-11-30)
+
+Workstream H of the controlled remediation programme (backend #241, frontend #242).
+
+### 38.1 Behaviour
+
+- Members may manage their own picture from the dashboard ("Profile photo" card); officers with `member.update` may manage any member's picture from the member details modal. Records flagged `conflicted` show no editor to the linked officer — another officer must act — and a backend refusal (409) surfaces verbatim with a dismiss control.
+- Accepted uploads: PNG/JPEG/WebP, ≤ 5 MB. The backend re-encodes through Pillow (EXIF/metadata stripped, downscaled to 2048 px longest edge), so stored bytes are sanitized; the frontend pre-checks type/size with the same limits so obvious rejects never leave the browser.
+- Photos are authenticated-only data: DTOs expose a boolean `has_photo` and never the stored URL; bytes flow exclusively through `GET /api/members/{id}/photo` with the bearer token (`Cache-Control: no-store`). An `<img src>` cannot authenticate, so the frontend fetches the bytes into an object URL and revokes it on unmount; every failure path (no photo, no permission, offline, 502/503) degrades to the monogram.
+- The fallback monogram is the first code point of the family name (`last_name`, else the head of the printed "Last, First" form), upper-cased Unicode-safely — Cyrillo/emoji-initial names render correctly; blank names yield "?". Avatars next to the member's written name are decorative (`aria-hidden`); avatars that alone identify a member carry an alt text.
+- Uploads and removals are audit-logged (`profile_photo.upload` / `profile_photo.remove`) with the previous URL recorded server-side only.
+
+### 38.2 Code
+
+- Backend: `members.py` gains five photo routes (self PUT/DELETE, admin PUT/DELETE with permission + COI guard, authenticated byte GET); `blob_storage.py` extended with token-free `fetch_blob` reads; `MemberOut`/`MemberRelationshipOut` expose `has_photo`; `scripts/manual_migration_2026_11_profile_photo.sql` adds `members.photo_url`. Applied to `mact_local` and `mact_test`.
+- Frontend: new shared `ui/MemberAvatar` (monogram logic exported and tested; `hasPhoto === false` skips the byte fetch; a flag flip back to "no photo" drops the stale URL immediately) and `ui/MemberPhotoEditor` (self/admin scope, preview, Save/Replace/Remove, auto-clearing dismissible feedback). `client.ts` gains `apiFetchBlobUrl`; `lib/api/members.ts` gains the five photo calls. `MemberShell`'s ASCII-only `initialsOf` is deleted in favour of `MemberAvatar`; the dashboard gains `ProfilePhotoCard`; `MemberTable` rows and the details modal consume avatars; the modal mounts the editor when `canManagePhoto && !conflicted`.
+
+### 38.3 Verification
+
+- **Backend:** `test_profile_photo.py` 12/12 (validation, re-encode, permissions, COI, audit, byte-serving); full suite 564 passed.
+- **Frontend:** `MemberAvatar` 6/6, `MemberPhotoEditor` 5/5, touched member/dashboard suites 68/68; full `npm test` 411/411 passed; `npx tsc --noEmit` clean; `npm run build` completed (25 routes).
+- **Browser (localhost:3000):** as MCT-0001 — card mounts with "No profile photo" and disabled Save; choosing a PNG shows "New photo preview" and enables Save; with no blob token configured the save correctly surfaces the backend's 503 message verbatim with a Dismiss control; pointed at a throwaway local blob stub (sandbox-only test rig, not part of the app) the save succeeded, the shell header and card both switched from the "O" monogram to the photo, and the stub received the 722-byte re-encoded PNG; Remove restored the monogram with the expected notice. As localadmin — directory rows show monograms; the details modal editor (admin scope) uploaded a photo that flipped the table row to the image, and removal flipped it back and deleted the stored object. Conflicted policy: the backend read for `smoke_nok_admin` returns `conflicted=true` on MCT-0001 — the exact flag the unit-tested editor-hiding consumes — while the non-conflicted fixture record correctly shows the editor.
+
+### 38.4 Status
+
+Implemented and locally verified; not committed. The production migration (`photo_url` column) and deployment are pending the owner's go-ahead, as with the other remediation workstreams.
+
+## 39. Notification panel close control (2026-11-30)
+
+Workstream I of the controlled remediation: the notifications popover previously closed only via Escape, the bell toggle, or a click outside — there was no visible close affordance.
+
+### 39.1 Behaviour
+
+- The portalled panel header now ends with the shared `ui/CloseButton` (`size="sm"`, accessible name "Close notifications"), matching the close control used by every other dialog in the app.
+- Header close (and Escape) restore focus to the bell button; an outside click deliberately leaves focus wherever the user clicked. Closing never mutates: no mark-read call, no refetch, the unread badge and each item's `is_read`/`read_at` are untouched — "Mark all as read" stays an explicit action.
+- At narrow widths the header title and the action group (Mark all as read + close) wrap onto separate lines; the panel itself is capped at `calc(100vw - 16px)`. The sm close renders 26×36 px because the app-wide `button { min-height: 36px }` floor applies, identical to CloseButton usage elsewhere.
+
+### 39.2 Code
+
+- `components/notifications/NotificationBell/index.tsx`: imports `CloseButton`, wraps the conditional "Mark all as read" button and the new close in a `headerActions` group, close wired to the existing non-mutating `close(true)`.
+- `NotificationBell.module.css`: `panelHeader` column gap reduced to 12px (row 4px) with wrapping; new `headerActions` flex group (right-aligned, wraps internally).
+
+### 39.3 Verification
+
+- **Frontend:** `NotificationBell` suite extended to 10/10 — new tests assert the header close removes the dialog and focuses the bell, and that a close issues zero `markNotificationRead`/`markAllNotificationsRead` calls and zero refetches while the bell keeps "Notifications, 4 unread"-style state and items keep `data-unread`. Full `npm test` 413/413 passed; `npx tsc --noEmit` clean; `npm run build` completed (25 routes).
+- **Browser (localhost:3000):** as MCT-0001 with 4 server-side unread — opened the bell, a real click on "Close notifications" hid the dialog and left the bell focused (`document.activeElement`) with the badge still "4". Network log shows only `GET /api/notifications` calls (mount, open, 60 s poll) and no mutation request; a fresh API snapshot before vs after the close was byte-identical (4 items, all `is_read=false`, `read_at=null`). Forcing the panel to 240 px kept the close control fully inside the panel with the action group stacking under the title.
+
+### 39.4 Status
+
+Implemented and locally verified; not committed, in line with the remediation ground rules.

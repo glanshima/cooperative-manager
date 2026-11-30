@@ -137,6 +137,52 @@ describe("NotificationBell", () => {
     expect(button).toHaveFocus();
   });
 
+  it("closes from the header control and returns focus to the bell", async () => {
+    const user = userEvent.setup();
+    getNotificationsMock.mockResolvedValue(pageOf([note({ id: "n1" }), note({ id: "n2" })]));
+    render(<NotificationBell />);
+
+    const button = await screen.findByRole("button", { name: "Notifications, 2 unread" });
+    await user.click(button);
+    const dialog = screen.getByRole("dialog", { name: "Notifications" });
+
+    await user.click(within(dialog).getByRole("button", { name: "Close notifications" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  it("closing changes nothing: no mutations, no refetch, unread state intact", async () => {
+    const user = userEvent.setup();
+    const unread = [note({ id: "n1" }), note({ id: "n2", title: "Repayment verified" })];
+    getNotificationsMock.mockResolvedValue(pageOf(unread));
+    render(<NotificationBell />);
+
+    const button = await screen.findByRole("button", { name: "Notifications, 2 unread" });
+    await user.click(button);
+    const fetchesBeforeClose = getNotificationsMock.mock.calls.length;
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Notifications" })).getByRole("button", {
+        name: "Close notifications",
+      })
+    );
+
+    expect(markReadMock).not.toHaveBeenCalled();
+    expect(markAllMock).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(getNotificationsMock).toHaveBeenCalledTimes(fetchesBeforeClose)
+    );
+    expect(button).toHaveAccessibleName("Notifications, 2 unread");
+
+    await user.click(button);
+    const dialog = screen.getByRole("dialog", { name: "Notifications" });
+    const firstItem = within(dialog)
+      .getAllByRole("button")
+      .find((item) => item.textContent?.includes("Loan application approved"));
+    expect(firstItem).toHaveAttribute("data-unread", "true");
+    expect(firstItem).not.toHaveAttribute("aria-disabled");
+  });
+
   it("closes when the click lands outside the panel", async () => {
     const user = userEvent.setup();
     render(<NotificationBell />);
