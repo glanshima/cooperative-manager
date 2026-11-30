@@ -923,12 +923,10 @@ class UserRoleAssignment(Base):
 class AuthSession(Base):
     """
     One row per issued access token (identified by its JWT `jti` claim).
-    Access tokens remain short-lived JWTs (unchanged), but tracking the
-    session server-side lets us support real logout and immediate
-    revocation (e.g. an admin force-logs-out a deactivated account)
-    instead of just waiting for natural JWT expiry. get_current_user
-    checks that the session referenced by the token's jti is still
-    un-revoked and unexpired, in addition to decoding the JWT itself.
+    The database session is authoritative for revocation, the immutable
+    eight-hour absolute deadline, and role-based idle expiry. Ordinary API
+    traffic validates these deadlines without extending activity; only an
+    explicit Continue Session action advances last_activity_at.
     """
 
     __tablename__ = "auth_sessions"
@@ -938,6 +936,7 @@ class AuthSession(Base):
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
 
     issued_at = Column(DateTime, default=datetime.utcnow)
+    last_activity_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     expires_at = Column(DateTime, nullable=False)
     ip_address = Column(String, nullable=True)
     user_agent = Column(String, nullable=True)

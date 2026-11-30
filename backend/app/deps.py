@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
@@ -9,6 +9,7 @@ from . import models
 from .auth import decode_access_token
 from .database import get_db
 from .permissions_catalogue import PERMISSION_CODES
+from .session_service import expiry_reason
 
 # tokenUrl is just for the OpenAPI docs UI; the actual login endpoint is
 # POST /api/auth/login as defined in routers/auth.py
@@ -19,6 +20,8 @@ PASSWORD_SETUP_PATHS = {
     "/api/auth/me",
     "/api/auth/logout",
     "/api/auth/change-password",
+    "/api/auth/session",
+    "/api/auth/continue-session",
 }
 
 
@@ -30,21 +33,70 @@ def _credentials_error() -> HTTPException:
     )
 
 
+def _revoke_expired_session(
+    db: Session,
+    session: models.AuthSession,
+    role: models.UserRole,
+    now: datetime,
+    *,
+    token_absolute_expired: bool,
+) -> bool:
+    """Revoke a session only if the row has not changed since it was read.
+
+    A concurrent Continue/logout can commit between the ordinary request's
+    read and its expiry decision. The compare-and-swap update prevents that
+    stale read from revoking a newly renewed or already revoked session.
+    """
+    reason = (
+        "absolute_expired"
+        if token_absolute_expired
+        else expiry_reason(session, role, now)
+    )
+    if reason is None:
+        return False
+    if session.revoked_at is not None:
+        return True
+
+    updated = (
+        db.query(models.AuthSession)
+        .filter(
+            models.AuthSession.jti == session.jti,
+            models.AuthSession.last_activity_at == session.last_activity_at,
+            models.AuthSession.revoked_at.is_(None),
+        )
+        .update(
+            {"revoked_at": now, "revoked_reason": reason},
+            synchronize_session=False,
+        )
+    )
+    db.commit()
+    return updated > 0
+
+
 def _authenticate_request(
     request: Request,
     token: str,
     db: Session,
 ) -> models.User:
-    payload = decode_access_token(token)
-    if not payload:
+    now = datetime.utcnow()
+    payload = decode_access_token(token, allow_expired=True)
+    if not payload or not isinstance(payload.get("exp"), (int, float)):
         raise _credentials_error()
+    request.state.token_payload = payload
+
+    token_expires_at = datetime.fromtimestamp(payload["exp"], tz=timezone.utc).replace(tzinfo=None)
+    token_absolute_expired = token_expires_at <= now
 
     user_id = payload.get("sub")
     jti = payload.get("jti")
-    if not user_id:
+    if not isinstance(user_id, str) or (jti is not None and not isinstance(jti, str)):
         raise _credentials_error()
 
-    user = db.query(models.User).filter(models.User.id == uuid.UUID(user_id)).first()
+    try:
+        user_uuid = uuid.UUID(user_id)
+    except (TypeError, ValueError):
+        raise _credentials_error()
+    user = db.query(models.User).filter(models.User.id == user_uuid).first()
     if not user:
         raise _credentials_error()
     if user.role == models.UserRole.MEMBER and not jti:
@@ -52,8 +104,49 @@ def _authenticate_request(
 
     if jti:
         session = db.query(models.AuthSession).filter(models.AuthSession.jti == jti).first()
-        if session is not None and session.revoked_at is not None:
+        if session is None or session.user_id != user.id:
             raise _credentials_error()
+
+        for attempt in range(3):
+            if token_absolute_expired:
+                if _revoke_expired_session(
+                    db,
+                    session,
+                    user.role,
+                    now,
+                    token_absolute_expired=True,
+                ):
+                    raise _credentials_error()
+            elif session.revoked_at is not None:
+                raise _credentials_error()
+            elif expiry_reason(session, user.role, now) is not None:
+                if _revoke_expired_session(
+                    db,
+                    session,
+                    user.role,
+                    now,
+                    token_absolute_expired=False,
+                ):
+                    raise _credentials_error()
+            else:
+                break
+
+            session = (
+                db.query(models.AuthSession)
+                .populate_existing()
+                .filter(models.AuthSession.jti == jti)
+                .first()
+            )
+            if session is None or session.user_id != user.id:
+                raise _credentials_error()
+        else:
+            raise _credentials_error()
+
+        request.state.auth_session = session
+    else:
+        if token_absolute_expired:
+            raise _credentials_error()
+        request.state.auth_session = None
 
     path = request.url.path.rstrip("/")
     if user.account_status == models.AccountStatus.PENDING:
@@ -96,6 +189,10 @@ def get_optional_current_user(
         return _authenticate_request(request, token, db)
     except HTTPException:
         return None
+
+
+def get_auth_session(request: Request) -> models.AuthSession | None:
+    return getattr(request.state, "auth_session", None)
 
 
 def require_admin(current_user: models.User = Depends(get_current_user)) -> models.User:

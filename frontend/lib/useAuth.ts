@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { getToken, getMe, CurrentUser, logout as apiLogout } from "./api";
+
+import { useSession } from "@/components/auth/SessionProvider";
+import { getToken } from "./api/client";
 
 interface UseAuthOptions {
   /** Redirect to /login if there's no valid session at all. */
@@ -15,54 +17,23 @@ interface UseAuthOptions {
 
 export function useAuth(options: UseAuthOptions = {}) {
   const router = useRouter();
-  const [user, setUser] = useState<CurrentUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user, loading, logout } = useSession();
+  const { requireAuth, requirePasswordChanged, requireRole } = options;
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function check() {
-      const token = getToken();
-      if (!token) {
-        if (options.requireAuth) router.replace("/login");
-        setLoading(false);
-        return;
-      }
-
-      try {
-        const me = await getMe();
-        if (cancelled) return;
-
-        if (options.requirePasswordChanged && me.must_change_password) {
-          router.replace("/change-password");
-          return;
-        }
-        if (options.requireRole && me.role !== options.requireRole) {
-          router.replace("/");
-          return;
-        }
-
-        setUser(me);
-      } catch {
-        // token invalid/expired
-        apiLogout();
-        if (options.requireAuth) router.replace("/login");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+    if (loading) return;
+    if (!user) {
+      if (requireAuth && !getToken()) router.replace("/login");
+      return;
     }
-
-    check();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  function logout() {
-    apiLogout();
-    router.replace("/login");
-  }
+    if (requirePasswordChanged && user.must_change_password) {
+      router.replace("/change-password");
+      return;
+    }
+    if (requireRole && user.role !== requireRole) {
+      router.replace("/");
+    }
+  }, [loading, user, requireAuth, requirePasswordChanged, requireRole, router]);
 
   return { user, loading, logout };
 }

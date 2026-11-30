@@ -1,12 +1,24 @@
 import { apiFetch, setToken, clearToken } from "./client";
+import { clearStoredSessionStatus, storeSessionStatus } from "../session";
 
 export type UserRole = "admin" | "member";
+
+export interface SessionStatus {
+  expires_at: string;
+  idle_expires_at: string;
+  warning_at: string;
+  last_activity_at?: string | null;
+  server_time: string;
+  idle_timeout_seconds: number;
+  can_continue: boolean;
+}
 
 export interface LoginResponse {
   access_token: string;
   token_type: string;
   role: UserRole;
   must_change_password: boolean;
+  session: SessionStatus;
 }
 
 export type AccountStatus = "pending" | "active" | "suspended" | "deactivated";
@@ -35,6 +47,7 @@ export async function login(username: string, password: string): Promise<LoginRe
     body: { username, password },
   });
   setToken(result.access_token);
+  storeSessionStatus(result.session);
   return result;
 }
 
@@ -44,10 +57,19 @@ export function logout() {
   // cleared either way.
   apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
   clearToken();
+  clearStoredSessionStatus();
 }
 
 export async function getMe(): Promise<CurrentUser> {
   return apiFetch<CurrentUser>("/api/auth/me");
+}
+
+export async function getSessionStatus(): Promise<SessionStatus> {
+  return apiFetch<SessionStatus>("/api/auth/session");
+}
+
+export async function continueSession(): Promise<SessionStatus> {
+  return apiFetch<SessionStatus>("/api/auth/continue-session", { method: "POST" });
 }
 
 export type CredentialDeliveryMethod = "email" | "temporary_password";

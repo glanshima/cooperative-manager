@@ -29,6 +29,15 @@ vi.mock("@/lib/api", () => ({
 }));
 
 const loginMock = vi.mocked(login);
+const session = {
+  expires_at: "2026-11-30T20:00:00Z",
+  idle_expires_at: "2026-11-30T12:30:00Z",
+  warning_at: "2026-11-30T12:28:00Z",
+  last_activity_at: "2026-11-30T12:00:00Z",
+  server_time: "2026-11-30T12:00:00Z",
+  idle_timeout_seconds: 1800,
+  can_continue: true,
+};
 
 // Import after mocks are set up.
 // eslint-disable-next-line import/first
@@ -55,6 +64,7 @@ describe("LoginPage redirect behaviour", () => {
       token_type: "bearer",
       role: "admin",
       must_change_password: true,
+      session,
     });
 
     await fillAndSubmit()();
@@ -70,6 +80,7 @@ describe("LoginPage redirect behaviour", () => {
       token_type: "bearer",
       role: "admin",
       must_change_password: false,
+      session,
     });
 
     await fillAndSubmit()();
@@ -85,6 +96,7 @@ describe("LoginPage redirect behaviour", () => {
       token_type: "bearer",
       role: "member",
       must_change_password: false,
+      session,
     });
 
     await fillAndSubmit()();

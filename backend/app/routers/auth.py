@@ -25,6 +25,7 @@ from ..account_lifecycle import (
 from ..auth import hash_password, verify_password, create_access_token
 from ..database import get_db
 from ..deps import (
+    get_auth_session,
     get_current_user,
     get_optional_current_user,
     require_admin,
@@ -32,6 +33,13 @@ from ..deps import (
     user_permission_codes,
 )
 from ..self_conflict import require_no_member_conflict
+from ..session_service import (
+    CONTINUE_SESSION_RATE_LIMIT,
+    CONTINUE_SESSION_RATE_WINDOW_SECONDS,
+    legacy_session_status,
+    revoke_if_expired,
+    session_status,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -117,10 +125,13 @@ def login(payload: schemas.LoginRequest, request: Request, db: Session = Depends
     record_successful_login(db, user)
 
     token, jti, expires_at = create_access_token(user_id=str(user.id), role=user.role.value)
+    now = datetime.utcnow()
     ip = request.client.host if request.client else None
     session = models.AuthSession(
         jti=jti,
         user_id=user.id,
+        issued_at=now,
+        last_activity_at=now,
         expires_at=expires_at,
         ip_address=ip,
         user_agent=request.headers.get("user-agent"),
@@ -136,6 +147,7 @@ def login(payload: schemas.LoginRequest, request: Request, db: Session = Depends
         access_token=token,
         role=user.role,
         must_change_password=user.must_change_password,
+        session=session_status(session, user.role, datetime.utcnow()),
     )
 
 
@@ -165,6 +177,101 @@ def logout(
         db, actor=current_user, event_type="auth.logout", action="logout", request=request
     )
     return None
+
+
+@router.get("/session", response_model=schemas.SessionStatusOut)
+def get_session_status(
+    request: Request,
+    current_user: models.User = Depends(get_current_user),
+    auth_session: models.AuthSession | None = Depends(get_auth_session),
+):
+    now = datetime.utcnow()
+    if auth_session is not None:
+        return session_status(auth_session, current_user.role, now)
+    expires_at = datetime.utcfromtimestamp(request.state.token_payload["exp"])
+    return legacy_session_status(expires_at, now)
+
+
+@router.post("/continue-session", response_model=schemas.SessionStatusOut)
+def continue_session(
+    request: Request,
+    current_user: models.User = Depends(get_current_user),
+    auth_session: models.AuthSession | None = Depends(get_auth_session),
+    db: Session = Depends(get_db),
+):
+    if auth_session is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    enforce_rate_limit(
+        db,
+        f"session:continue:{current_user.id}",
+        CONTINUE_SESSION_RATE_LIMIT,
+        CONTINUE_SESSION_RATE_WINDOW_SECONDS,
+    )
+    user = (
+        db.query(models.User)
+        .filter(models.User.id == current_user.id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if user.account_status != models.AccountStatus.PENDING and (
+        not user.is_active or user.account_status != models.AccountStatus.ACTIVE
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    session = (
+        db.query(models.AuthSession)
+        .filter(models.AuthSession.jti == auth_session.jti)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if session is None or session.user_id != user.id:
+        raise HTTPException(
+            status_code=401,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    now = datetime.utcnow()
+    reason = revoke_if_expired(session, user.role, now)
+    if session.revoked_at is not None or reason:
+        if reason:
+            db.commit()
+        raise HTTPException(
+            status_code=401,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    session.last_activity_at = now
+    db.commit()
+    db.refresh(session)
+    audit_service.log_event(
+        db,
+        actor=user,
+        event_type="auth.session_continued",
+        action="update",
+        entity_type="auth_session",
+        entity_id=str(session.id),
+        request=request,
+    )
+    return session_status(session, user.role, datetime.utcnow())
 
 
 @router.post("/change-password", response_model=schemas.UserOut)

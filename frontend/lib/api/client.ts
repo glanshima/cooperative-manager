@@ -1,6 +1,21 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-const TOKEN_KEY = "mact_access_token";
+export const TOKEN_KEY = "mact_access_token";
+
+export const AUTH_TOKEN_CHANGED_EVENT = "mact:auth-token-changed";
+export const AUTH_EXPIRED_EVENT = "mact:auth-expired";
+
+function dispatchAuthEvent(name: string, detail?: unknown) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      detail === undefined ? new Event(name) : new CustomEvent(name, { detail })
+    );
+  }
+}
+
+export interface AuthExpiredDetail {
+  token: string | null;
+}
 
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -9,10 +24,12 @@ export function getToken(): string | null {
 
 export function setToken(token: string) {
   localStorage.setItem(TOKEN_KEY, token);
+  dispatchAuthEvent(AUTH_TOKEN_CHANGED_EVENT);
 }
 
 export function clearToken() {
   localStorage.removeItem(TOKEN_KEY);
+  dispatchAuthEvent(AUTH_TOKEN_CHANGED_EVENT);
 }
 
 /**
@@ -29,11 +46,13 @@ export class ApiError extends Error {
   // True when fetch itself rejected, so there is no status or body to
   // inspect: the request may still have reached the server.
   transport: boolean;
-  constructor(message: string, detail?: unknown, transport = false) {
+  status?: number;
+  constructor(message: string, detail?: unknown, transport = false, status?: number) {
     super(message);
     this.name = "ApiError";
     this.detail = detail;
     this.transport = transport;
+    this.status = status;
   }
 }
 
@@ -50,7 +69,7 @@ async function handle<T>(res: Response): Promise<T> {
     } else {
       message = `Request failed with status ${res.status}`;
     }
-    throw new ApiError(message, detail);
+    throw new ApiError(message, detail, false, res.status);
   }
   if (res.status === 204) return undefined as unknown as T;
   return res.json();
@@ -101,5 +120,17 @@ export async function apiFetch<T>(
       true
     );
   }
-  return handle<T>(res);
+  try {
+    return await handle<T>(res);
+  } catch (error) {
+    if (
+      res.status === 401 &&
+      token &&
+      error instanceof ApiError &&
+      error.message === "Could not validate credentials"
+    ) {
+      dispatchAuthEvent(AUTH_EXPIRED_EVENT, { token } satisfies AuthExpiredDetail);
+    }
+    throw error;
+  }
 }

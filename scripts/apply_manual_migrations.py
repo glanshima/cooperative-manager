@@ -82,6 +82,7 @@ ORDERED_MIGRATIONS = [
     "manual_migration_2026_11_dividends.sql",
     "manual_migration_2026_11_loan_application_suspension.sql",
     "manual_migration_2026_11_first_login_credentials.sql",
+    "manual_migration_2026_11_session_timeouts.sql",
 ]
 
 # Postgres SQLSTATEs meaning "this object already exists" -- treated as

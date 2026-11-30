@@ -597,11 +597,22 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class SessionStatusOut(BaseModel):
+    expires_at: datetime
+    idle_expires_at: datetime
+    warning_at: datetime
+    last_activity_at: Optional[datetime] = None
+    server_time: datetime
+    idle_timeout_seconds: int
+    can_continue: bool
+
+
 class LoginResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     role: UserRole
     must_change_password: bool
+    session: SessionStatusOut
 
 
 class ChangePasswordRequest(BaseModel):
