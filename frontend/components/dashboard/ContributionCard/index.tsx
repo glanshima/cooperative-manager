@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { formatMoney } from "@/components/deductions/labels";
 import Modal from "@/components/ui/Modal";
 import StatusMessage from "@/components/ui/StatusMessage";
 import { getSettings, type Member } from "@/lib/api";
+import { moneyText, useBalanceVisibility } from "../BalanceVisibility";
 import {
   ContributionChangeRequest,
   createContributionChangeRequest,
@@ -71,13 +71,14 @@ export default function ContributionCard({ member }: { member: Member }) {
   const isFinancial = member.status === "financial";
   const amount = member.monthly_contribution_amount;
   const pending = requests.find((r) => r.status === "pending");
+  const { visible } = useBalanceVisibility();
 
   // What payroll has actually remitted for this member, confirmed records
   // only -- the figure they can reconcile against their own payslips.
   const savingsSummary = savings ? (
     <p style={{ margin: "0 0 12px", fontSize: 14 }}>
-      <strong style={{ fontSize: 20 }}>₦{formatMoney(savings.savings_balance)}</strong> saved so
-      far
+      <strong style={{ fontSize: 20 }}>{moneyText(visible.savings, savings.savings_balance)}</strong>{" "}
+      saved so far
       {savings.months_contributed > 0 && (
         <span style={{ color: "#666" }}>
           {" "}
@@ -139,7 +140,7 @@ export default function ContributionCard({ member }: { member: Member }) {
       <div style={{ display: "flex", alignItems: "baseline", gap: 12, marginBottom: 12 }}>
         {amount ? (
           <>
-            <span style={{ fontSize: 24, fontWeight: 600 }}>₦{formatMoney(amount)}</span>
+            <span style={{ fontSize: 24, fontWeight: 600 }}>{moneyText(visible.savings, amount)}</span>
             <span style={{ fontSize: 12, color: "#666" }}>per month</span>
           </>
         ) : (
@@ -163,8 +164,8 @@ export default function ContributionCard({ member }: { member: Member }) {
 
       {pending && (
         <p style={{ color: "#8a6d00", marginTop: 8 }}>
-          Your request to move to ₦{formatMoney(pending.requested_amount)} is pending review. An
-          officer will approve or reject it; an approved amount applies from next month.
+          Your request to move to {moneyText(visible.savings, pending.requested_amount)} is pending
+          review. An officer will approve or reject it; an approved amount applies from next month.
         </p>
       )}
 
@@ -196,8 +197,8 @@ export default function ContributionCard({ member }: { member: Member }) {
         <ul style={{ margin: "12px 0 0 0", padding: 0, listStyle: "none", fontSize: 13, color: "#555" }}>
           {requests.slice(0, 5).map((r) => (
             <li key={r.id} style={{ padding: "4px 0", borderTop: "1px solid #eee" }}>
-              {r.current_amount == null ? "Not set" : `₦${formatMoney(r.current_amount)}`} →{" "}
-              {`₦${formatMoney(r.requested_amount)}`} · <strong>{r.status}</strong>
+              {r.current_amount == null ? "Not set" : moneyText(visible.savings, r.current_amount)}{" "}
+              → {moneyText(visible.savings, r.requested_amount)} · <strong>{r.status}</strong>
               {r.status === "approved" && r.effective_from && ` · from ${r.effective_from}`}
               {r.status === "rejected" && r.review_reason && ` · ${r.review_reason}`}
             </li>
@@ -214,9 +215,11 @@ export default function ContributionCard({ member }: { member: Member }) {
           maxWidth={400}
         >
           <p style={{ color: "#666", marginBottom: 16 }}>
-            {amount
-              ? `Your current monthly savings is ₦${formatMoney(amount)}. Enter a new amount and a reason.`
-              : "No monthly savings amount is set yet. Enter your initial amount and a reason."}
+            {!amount
+              ? "No monthly savings amount is set yet. Enter your initial amount and a reason."
+              : visible.savings
+              ? `Your current monthly savings is ${moneyText(true, amount)}. Enter a new amount and a reason.`
+              : "Enter the new monthly savings amount and a reason."}
           </p>
           <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div>
