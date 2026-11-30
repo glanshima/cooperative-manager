@@ -134,3 +134,26 @@ export async function apiFetch<T>(
     throw error;
   }
 }
+
+/**
+ * Fetch a binary resource (e.g. a member profile photo, which the API only
+ * serves to authenticated callers) and hand back an object URL for it.
+ * Returns null for any failure -- missing photo, no permission, offline --
+ * so every avatar can treat the picture as an enhancement and fall back to
+ * its monogram without error handling at each call site. The caller owns
+ * the returned URL and must revoke it when the image is unmounted.
+ */
+export async function apiFetchBlobUrl(path: string): Promise<string | null> {
+  const token = getToken();
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  try {
+    const res = await fetch(`${API_URL}${path}`, { headers, cache: "no-store" });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    if (typeof URL.createObjectURL !== "function") return null;
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
+}

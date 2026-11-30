@@ -102,6 +102,8 @@ export default function MembersView({ model }: { model: MembersPageModel }) {
           onDeactivateLogin={table.onDeactivateLogin}
           onReactivateLogin={table.onReactivateLogin}
           onWithdraw={table.onWithdraw}
+          canManagePhoto={model.photo.canManage}
+          onPhotoChanged={model.photo.afterChange}
         />
       )}
 

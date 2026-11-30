@@ -109,3 +109,21 @@ def delete_blob(url: str) -> None:
         raise BlobOperationFailed(
             f"Blob delete failed with status {response.status_code}: {response.text[:200]}"
         )
+
+
+def fetch_blob(url: str) -> bytes:
+    """Read a stored object back. Used to serve member profile photos,
+    which the browser only ever receives through the authenticated API --
+    the blob URL itself is never handed to a client. No token is required
+    for the read; the CDN URL is the object's capability."""
+    if not url:
+        raise BlobOperationFailed("No blob URL to read")
+
+    try:
+        response = requests.get(url, timeout=REQUEST_TIMEOUT_SECONDS)
+    except requests.RequestException as exc:
+        raise BlobOperationFailed(f"Could not reach the blob store: {exc}") from exc
+
+    if response.status_code >= 400:
+        raise BlobOperationFailed(f"Blob read failed with status {response.status_code}")
+    return response.content

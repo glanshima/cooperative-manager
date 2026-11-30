@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import CooperativeBrand from "@/components/branding/CooperativeBrand";
 import NotificationBell from "@/components/notifications/NotificationBell";
 import LogoutControl from "@/components/ui/LogoutControl";
+import MemberAvatar from "@/components/ui/MemberAvatar";
 import type { CurrentUser, Member } from "@/lib/api";
 import { userDisplayName } from "@/lib/names";
 import { useMediaQuery } from "@/lib/useMediaQuery";
@@ -25,14 +26,6 @@ const SECTIONS: Array<{ href: string; label: string; icon: DashboardIconName }> 
 // Overview stays marked as the current view.
 const IN_PAGE = SECTIONS.slice(0, 4);
 
-function initialsOf(name: string | null | undefined, fallback: string) {
-  const source = name?.trim() || fallback;
-  const words = source.split(/[^A-Za-z]+/).filter(Boolean);
-  if (words.length === 0) return "?";
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return (words[0][0] + words[1][0]).toUpperCase();
-}
-
 export default function MemberShell({
   member,
   user,
@@ -49,7 +42,6 @@ export default function MemberShell({
   const compact = useMediaQuery("(max-width: 899px)");
   const identity = member?.name ?? userDisplayName(user);
   const psn = member?.psn?.replace(/^MCT-/, "");
-  const initials = initialsOf(member?.name, user?.username ?? "");
 
   return (
     <div className={styles.shell}>
@@ -91,9 +83,12 @@ export default function MemberShell({
           )}
           <div className={styles.account}>
             <NotificationBell />
-            <span className={styles.avatar} aria-hidden="true">
-              {initials}
-            </span>
+            <MemberAvatar
+              memberId={member?.id}
+              hasPhoto={member?.has_photo}
+              lastName={member?.last_name}
+              name={member?.name ?? user?.username}
+            />
             <span className={styles.accountText}>
               <span className={styles.accountName}>{identity ?? "Member"}</span>
               {psn ? <span className={styles.accountRole}>PSN {psn}</span> : null}

@@ -23,6 +23,7 @@ from sqlalchemy import (
 from sqlalchemy import JSON as GenericJSON
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
+from sqlalchemy.ext.hybrid import hybrid_property
 
 from .database import Base
 
@@ -109,6 +110,19 @@ class Member(Base):
     # the admin's own note (e.g. "already repaying 3 active loans").
     loan_restricted = Column(Boolean, nullable=False, default=False)
     restriction_reason = Column(String, nullable=True)
+
+    # Profile picture (workstream H). The Vercel Blob URL is an internal
+    # server-side reference only: it is fetched and deleted by the photo
+    # service, never serialized to clients. Photos reach browsers solely
+    # through the authenticated GET /api/members/{id}/photo proxy.
+    photo_url = Column(String(500), nullable=True)
+
+    @hybrid_property
+    def has_photo(self):
+        """Read-side flag DTOs expose instead of the URL, so every member
+        projection can render photo-vs-monogram without learning where the
+        image is stored."""
+        return bool(self.photo_url)
 
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

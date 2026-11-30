@@ -33,6 +33,16 @@ MAX_LOGO_BYTES = 1_000_000
 MAX_LOGO_BASE64_CHARS = 1_400_000
 ALLOWED_LOGO_CONTENT_TYPES = {"image/png", "image/jpeg", "image/webp"}
 
+# Member profile photos (workstream H). Same rasters-only rule as logos --
+# an SVG or executable payload must never reach the blob store. 5 MB is
+# the approved input ceiling; the server decodes, downscales to 2048px on
+# the longest side and re-encodes before storing, so what is actually
+# served is smaller and carries no camera metadata.
+MAX_PHOTO_BYTES = 5_000_000
+MAX_PHOTO_BASE64_CHARS = 7_000_000
+ALLOWED_PHOTO_CONTENT_TYPES = {"image/png", "image/jpeg", "image/webp"}
+MAX_PHOTO_DIMENSION = 2048
+
 # Cooperative policy: the floor for a member's monthly contribution is a
 # cooperative setting (settings.minimum_monthly_contribution), not a code
 # constant -- see contributions.assert_meets_minimum for where it is enforced.
@@ -173,6 +183,24 @@ def validate_logo_base64(value: str) -> str:
         base64.b64decode(value, validate=True)
     except (binascii.Error, ValueError):
         raise ValueError("Logo file is not valid base64-encoded data")
+    return value
+
+
+def validate_photo_content_type(value: str) -> str:
+    if value not in ALLOWED_PHOTO_CONTENT_TYPES:
+        raise ValueError(
+            f"Unsupported photo file type {value!r}. Allowed: {', '.join(sorted(ALLOWED_PHOTO_CONTENT_TYPES))}"
+        )
+    return value
+
+
+def validate_photo_base64(value: str) -> str:
+    if len(value) > MAX_PHOTO_BASE64_CHARS:
+        raise ValueError("Photo file is too large (maximum 5 MB)")
+    try:
+        base64.b64decode(value, validate=True)
+    except (binascii.Error, ValueError):
+        raise ValueError("Photo file is not valid base64-encoded data")
     return value
 
 

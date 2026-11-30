@@ -750,6 +750,13 @@ export function useMembersPage(
       canView: hasPermission(permissions, "savings.view"),
       canSettle: hasPermission(permissions, "savings.settle"),
     },
+    // Admin profile-photo management mirrors the backend gate: member.update
+    // to replace/remove, and the COI check (409) stays server-side -- a
+    // conflicted record hides the editor in the details modal.
+    photo: {
+      canManage: hasPermission(permissions, "member.update"),
+      afterChange: () => refresh(),
+    },
   };
 }
 

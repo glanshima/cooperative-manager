@@ -246,6 +246,10 @@ class NextOfKinMemberSummary(BaseModel):
     psn: str
     name: str
     phone: Optional[str] = None
+    # Workstream H: the Member model's photo_url never leaves the server;
+    # the has_photo hybrid property is what projections expose so the
+    # avatar component can choose photo vs monogram.
+    has_photo: bool = False
 
 
 class MemberOut(MemberBase):
@@ -254,6 +258,11 @@ class MemberOut(MemberBase):
     id: uuid.UUID
     created_at: datetime
     updated_at: datetime
+
+    # Workstream H: computed from the Member photo_url hybrid property.
+    # The URL itself is never serialized -- photos are delivered only via
+    # the authenticated GET /api/members/{id}/photo endpoint.
+    has_photo: bool = False
 
     membership_exit_date: Optional[date] = None
     membership_exit_reason: Optional[str] = None
@@ -1549,6 +1558,20 @@ class LogoUploadIn(BaseModel):
 
     _validate_logo_type = field_validator("content_type")(validation.validate_logo_content_type)
     _validate_logo_b64 = field_validator("image_base64")(validation.validate_logo_base64)
+
+
+class ProfilePhotoUploadIn(BaseModel):
+    """Member profile picture upload. The bytes are decoded and re-encoded
+    server-side (see app/profile_photo.py); these validators only bound the
+    transport envelope. The stored blob URL is never returned -- clients
+    learn only that a photo exists and fetch it via the authenticated
+    photo endpoint."""
+
+    content_type: str
+    image_base64: str
+
+    _validate_photo_type = field_validator("content_type")(validation.validate_photo_content_type)
+    _validate_photo_b64 = field_validator("image_base64")(validation.validate_photo_base64)
 
 
 # ---------------------------------------------------------------------------

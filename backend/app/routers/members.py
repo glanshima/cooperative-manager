@@ -1,24 +1,34 @@
+import base64
+import logging
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_
 
-from .. import models, schemas, audit_service, member_relationships, validation
+from .. import models, schemas, audit_service, blob_storage, member_relationships, profile_photo, validation
 from .. import contributions as contribution_rules
 from .. import savings as savings_service
 from .. import settlements as settlement_service
 from ..database import get_db
-from ..deps import require_admin, get_current_user, require_permission, require_module_enabled
+from ..deps import (
+    require_admin,
+    get_current_user,
+    require_permission,
+    require_module_enabled,
+    user_has_permission,
+)
 from ..self_conflict import (
     get_conflicted_member_ids,
     log_conflicted_view,
     mark_conflicted_reads,
     require_no_member_conflict,
 )
+
+logger = logging.getLogger("mact.members")
 
 router = APIRouter(prefix="/api/members", tags=["members"])
 
@@ -229,6 +239,145 @@ def get_my_deductions(
         other=other,
         total=contribution + loan_repayment + other,
     )
+
+
+# ---------------------------------------------------------------------------
+# Profile pictures (workstream H). Photos are delivered authenticated-only:
+# DTOs expose the has_photo flag, the bytes are served by GET
+# /{member_id}/photo below, and the stored blob URL never leaves the
+# server. The /me routes are declared before any /{member_id} route so
+# "me" is never parsed as a UUID.
+# ---------------------------------------------------------------------------
+
+def _self_member(current_user: models.User, db: Session) -> models.Member:
+    """The logged-in member's own record, same contract as GET /me."""
+    if current_user.role != models.UserRole.MEMBER or not current_user.member_id:
+        raise HTTPException(status_code=403, detail="Only members have a member record")
+    member = db.query(models.Member).filter(models.Member.id == current_user.member_id).first()
+    if not member:
+        raise HTTPException(status_code=404, detail="Member record not found")
+    return member
+
+
+def _store_photo(
+    member: models.Member,
+    payload: schemas.ProfilePhotoUploadIn,
+    current_user: models.User,
+    request: Request,
+    db: Session,
+) -> models.Member:
+    data = base64.b64decode(payload.image_base64, validate=True)
+    try:
+        encoded, content_type, extension = profile_photo.prepare_photo(data, payload.content_type)
+    except profile_photo.PhotoRejected as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    # The pathname is generated from stored server data only; a client can
+    # never steer where the blob lands or which object gets replaced.
+    pathname = f"members/{member.id}/photo-{uuid.uuid4().hex[:12]}.{extension}"
+    try:
+        blob = blob_storage.upload_blob(pathname=pathname, data=encoded, content_type=content_type)
+    except blob_storage.BlobNotConfigured:
+        raise HTTPException(
+            status_code=503,
+            detail="Photo storage is not configured for this deployment. Set BLOB_READ_WRITE_TOKEN on the API.",
+        )
+    except blob_storage.BlobOperationFailed as exc:
+        logger.error("Profile photo upload failed for member %s: %s", member.id, exc)
+        raise HTTPException(status_code=502, detail="Could not store the photo. Please try again.")
+
+    previous_url = member.photo_url
+    member.photo_url = blob["url"]
+    db.commit()
+    db.refresh(member)
+
+    audit_service.log_event(
+        db,
+        actor=current_user,
+        event_type="member.photo_uploaded",
+        action="upload",
+        entity_type="member",
+        entity_id=str(member.id),
+        previous_values={"photo_url": previous_url},
+        new_values={"photo_url": member.photo_url},
+        request=request,
+    )
+
+    # The replacement is already live; a failed cleanup only leaks an
+    # orphan blob, which must not turn a successful upload into an error.
+    if previous_url:
+        try:
+            blob_storage.delete_blob(previous_url)
+        except blob_storage.BlobOperationFailed as exc:
+            logger.warning("Could not delete replaced photo blob %s: %s", previous_url, exc)
+
+    return member
+
+
+def _remove_photo(
+    member: models.Member,
+    current_user: models.User,
+    request: Request,
+    db: Session,
+) -> models.Member:
+    if not member.photo_url:
+        return member
+
+    # Unlike a replacement, deleting the only copy is the whole point of
+    # the request, so a storage failure keeps the record pointing at a
+    # photo that still exists instead of silently reporting success.
+    try:
+        blob_storage.delete_blob(member.photo_url)
+    except blob_storage.BlobNotConfigured:
+        raise HTTPException(
+            status_code=503,
+            detail="Photo storage is not configured for this deployment. Set BLOB_READ_WRITE_TOKEN on the API.",
+        )
+    except blob_storage.BlobOperationFailed as exc:
+        logger.error("Profile photo delete failed for member %s: %s", member.id, exc)
+        raise HTTPException(status_code=502, detail="Could not remove the photo. Please try again.")
+
+    previous_url = member.photo_url
+    member.photo_url = None
+    db.commit()
+    db.refresh(member)
+
+    audit_service.log_event(
+        db,
+        actor=current_user,
+        event_type="member.photo_removed",
+        action="delete",
+        entity_type="member",
+        entity_id=str(member.id),
+        previous_values={"photo_url": previous_url},
+        new_values={"photo_url": None},
+        request=request,
+    )
+    return member
+
+
+@router.put("/me/photo", response_model=schemas.MemberOut)
+def upload_my_photo(
+    payload: schemas.ProfilePhotoUploadIn,
+    request: Request,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Self-service photo management: ownership is implicit in the token,
+    so no permission is (or can be) required. Deliberately not behind the
+    Members module gate, like GET /me."""
+    member = _self_member(current_user, db)
+    return _store_photo(member, payload, current_user, request, db)
+
+
+@router.delete("/me/photo", response_model=schemas.MemberOut)
+def remove_my_photo(
+    request: Request,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    member = _self_member(current_user, db)
+    return _remove_photo(member, current_user, request, db)
 
 
 @router.get(
@@ -617,6 +766,90 @@ def update_member(
 
     _attach_next_of_kin(db, [member])
     return member
+
+
+@router.get("/{member_id}/photo")
+def get_member_photo(
+    member_id: uuid.UUID,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Serve the profile photo bytes to an authorized viewer only: the
+    member themselves, or an admin holding member.view (the same code the
+    member directory needs, so photo visibility never exceeds record
+    visibility). The blob URL stays server-side; the browser gets pixels.
+    """
+    is_self = current_user.role == models.UserRole.MEMBER and current_user.member_id == member_id
+    if not is_self and not user_has_permission(db, current_user, "member.view"):
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have the 'member.view' permission for this action.",
+        )
+
+    member = db.query(models.Member).filter(models.Member.id == member_id).first()
+    if not member or not member.photo_url:
+        raise HTTPException(status_code=404, detail="No profile photo on file")
+
+    try:
+        data = blob_storage.fetch_blob(member.photo_url)
+    except blob_storage.BlobOperationFailed as exc:
+        logger.error("Profile photo fetch failed for member %s: %s", member.id, exc)
+        raise HTTPException(status_code=502, detail="Could not load the photo. Please try again.")
+
+    # The type is re-sniffed from the served bytes rather than trusted
+    # from anything stored or sent, and no-store keeps a shared cache
+    # from turning this authenticated response into a public one.
+    content_type = validation.detect_image_content_type(data) or "application/octet-stream"
+    return Response(content=data, media_type=content_type, headers={"Cache-Control": "no-store"})
+
+
+@router.put("/{member_id}/photo", response_model=schemas.MemberOut, dependencies=_member_management_gate)
+def upload_member_photo(
+    member_id: uuid.UUID,
+    payload: schemas.ProfilePhotoUploadIn,
+    request: Request,
+    current_user: models.User = Depends(require_permission("member.update")),
+    db: Session = Depends(get_db),
+):
+    member = db.query(models.Member).filter(models.Member.id == member_id).first()
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    require_no_member_conflict(
+        db,
+        current_user,
+        member,
+        action_description="administratively replace this member's profile photo",
+        permission_code="member.update",
+        entity_type="member",
+        entity_id=str(member.id),
+        request=request,
+    )
+    return _store_photo(member, payload, current_user, request, db)
+
+
+@router.delete("/{member_id}/photo", response_model=schemas.MemberOut, dependencies=_member_management_gate)
+def remove_member_photo(
+    member_id: uuid.UUID,
+    request: Request,
+    current_user: models.User = Depends(require_permission("member.update")),
+    db: Session = Depends(get_db),
+):
+    member = db.query(models.Member).filter(models.Member.id == member_id).first()
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    require_no_member_conflict(
+        db,
+        current_user,
+        member,
+        action_description="administratively remove this member's profile photo",
+        permission_code="member.update",
+        entity_type="member",
+        entity_id=str(member.id),
+        request=request,
+    )
+    return _remove_photo(member, current_user, request, db)
 
 
 @router.patch(

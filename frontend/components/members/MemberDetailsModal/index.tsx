@@ -1,4 +1,5 @@
 import Modal from "@/components/ui/Modal";
+import MemberPhotoEditor from "@/components/ui/MemberPhotoEditor";
 import { ConflictNotice } from "@/components/ui/ConflictMarker";
 import { formatMoney } from "@/components/deductions/labels";
 import type { Member } from "@/lib/api";
@@ -34,6 +35,8 @@ export default function MemberDetailsModal({
   onReactivateLogin,
   onWithdraw,
   credentialBusy = false,
+  canManagePhoto = false,
+  onPhotoChanged,
 }: {
   member: Member;
   canViewSavings: boolean;
@@ -47,6 +50,8 @@ export default function MemberDetailsModal({
   onReactivateLogin: (member: Member) => void;
   onWithdraw: (member: Member) => void;
   credentialBusy?: boolean;
+  canManagePhoto?: boolean;
+  onPhotoChanged?: () => void;
 }) {
   return (
     <Modal
@@ -141,6 +146,13 @@ export default function MemberDetailsModal({
           </div>
         )}
       </dl>
+
+      {/* Admin-side photo management sits with the record, not the action
+          list, because it is viewable data as much as a mutation; a
+          conflicted record is read-only for this officer. */}
+      {canManagePhoto && !member.conflicted && (
+        <MemberPhotoEditor member={member} scope="admin" onUpdated={() => onPhotoChanged?.()} />
+      )}
 
       <MemberSettlementPanel
         member={member}
