@@ -1250,7 +1250,7 @@ Workstream D of the controlled remediation programme. Presentation-only: no back
 
 ### 37.4 Status
 
-Implemented and locally verified; not committed. Production migration and deployment are out of scope for this workstream (presentation-only).
+Committed as `637031c Add independent balance visibility controls to the member dashboard`, merged into `main` as `54c9d36` (2026-11-30). Presentation-only — no production migration or settings change is involved; deployment rides the merge.
 
 ## 38. Member profile pictures and avatar fallback (2026-11-30)
 
@@ -1277,7 +1277,7 @@ Workstream H of the controlled remediation programme (backend #241, frontend #24
 
 ### 38.4 Status
 
-Implemented and locally verified; not committed. The production migration (`photo_url` column) and deployment are pending the owner's go-ahead, as with the other remediation workstreams.
+Committed as `3c5b9da Add member profile pictures with authenticated serving and avatar fallback`, merged into `main` as `54c9d36` (2026-11-30). The production migration (`photo_url` column, `scripts/manual_migration_2026_11_profile_photo.sql`) and the Vercel deployment remain owner-side actions.
 
 ## 39. Notification panel close control (2026-11-30)
 
@@ -1301,4 +1301,17 @@ Workstream I of the controlled remediation: the notifications popover previously
 
 ### 39.4 Status
 
-Implemented and locally verified; not committed, in line with the remediation ground rules.
+Committed as `4ee1811 Add a visible close control to the notifications panel`, merged into `main` as `54c9d36` (2026-11-30). No migration or settings change; deployment rides the merge.
+
+## 40. Controlled remediation verification and merge record (2026-11-30)
+
+Gate 1–4 re-run for the uncommitted remediation slices (D, H, I) before commit and merge, per the pre-push procedure in `LOCAL_TESTING_AND_PRE_PUSH.md`. Only checks actually executed are listed.
+
+- **Backend suite (Gate 1):** `pytest -q` against `mact_test` — **564 passed** in 10:59, exit 0.
+- **Migration idempotency:** `scripts/apply_manual_migrations.py` re-run against the sandbox (`mact_local`) — "29 file(s) applied, 1 already applied", exit clean; the ordered set now includes `manual_migration_2026_11_session_timeouts.sql` (F, owner applies to production) and `manual_migration_2026_11_profile_photo.sql` (H).
+- **Smoke test (Gate 2):** `scripts/smoke_test.py` against the local backend with the conflict-admin fixture — **10/10** (health, admin/member login, self reads, application create/read-back, NOK conflicted reads + 409 writes). Sandbox note: the machine environment exports `NO_PROXY` containing `[::1]`, which httpx 0.27.2 rejects when parsing env proxies; the run used `NO_PROXY="localhost,127.0.0.1"` as a sandbox-only workaround. Artifacts left behind (expected): pending application `SMOKE-20261130214418-430262` and one inert draft deduction for `MCT-0001`.
+- **Frontend (Gate 3):** full `npm test` — **413 passed (59 files)** solo, exit 0; `npx tsc --noEmit` clean; `npm run build` completed (25 routes). All three ran after the final workstream-I edit.
+- **Browser (Gate 4, `http://localhost:3000`):** workstream-specific passes recorded in §37.3 (balance visibility masking/rehydrate/toggles), §38.3 (photo upload/remove as member and admin, monogram flips, 503 path, conflicted flag) and §39.3 (close control click, focus return, unread counts, GET-only network log, byte-identical server state).
+- **Diff review:** 46 changed files across D/H/I match the approved scope; no secrets staged; `frontend/tsconfig.tsbuildinfo` deliberately excluded.
+
+**Result:** `637031c` (D), `3c5b9da` (H), `4ee1811` (I + sections 37–39) committed on `feature/mact-controlled-remediation-a-i`, branch pushed; merged into `main` as `54c9d36 Merge controlled remediation D, H, I into main` and pushed (`224d5b4..54c9d36`). Owner-side actions unchanged: the F production session-timeout migration is applied personally by the owner, and the H `photo_url` migration plus the Vercel deployment follow the owner's go-ahead.
