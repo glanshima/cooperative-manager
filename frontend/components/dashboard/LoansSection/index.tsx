@@ -1,6 +1,9 @@
+"use client";
+
 import Table from "@/components/ui/Table";
 import type { Loan } from "@/lib/api";
 import type { DashboardPageModel } from "../hooks/useDashboardPage";
+import { maskedText, useBalanceVisibility } from "../BalanceVisibility";
 
 const FEE_STATUS_LABELS: Record<NonNullable<Loan["fee_status"]>, string> = {
   not_required: "—",
@@ -11,6 +14,7 @@ const FEE_STATUS_LABELS: Record<NonNullable<Loan["fee_status"]>, string> = {
 };
 
 export default function LoansSection({ loans }: { loans: DashboardPageModel["loans"] }) {
+  const { visible } = useBalanceVisibility();
   const feePayable = (feeStatus: Loan["fee_status"]) =>
     feeStatus === "due" || feeStatus === "rejected";
 
@@ -37,12 +41,13 @@ export default function LoansSection({ loans }: { loans: DashboardPageModel["loa
             {loans.items.map((loan) => (
               <tr key={loan.id} style={{ borderBottom: "1px solid #eee" }}>
                 <td>{loan.loan_type_name}</td>
-                <td>{loan.principal}</td>
-                <td>{loan.monthly_installment}</td>
-                <td>{loan.balance}</td>
+                <td>{maskedText(visible.loans, loan.principal)}</td>
+                <td>{maskedText(visible.loans, loan.monthly_installment)}</td>
+                <td>{maskedText(visible.loans, loan.balance)}</td>
                 <td>
                   {loan.fee_status ? FEE_STATUS_LABELS[loan.fee_status] : "—"}
-                  {feePayable(loan.fee_status) && ` (${loan.fee_amount})`}
+                  {feePayable(loan.fee_status) &&
+                    ` (${maskedText(visible.loans, loan.fee_amount ?? "")})`}
                   {loan.fee_status === "rejected" && loan.fee_rejection_reason && (
                     <div style={{ fontSize: 13, color: "#a33" }}>
                       {loan.fee_rejection_reason}

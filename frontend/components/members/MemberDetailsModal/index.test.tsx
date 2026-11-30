@@ -43,6 +43,7 @@ function renderDetails(
     onEdit: vi.fn(),
     onDelete: vi.fn(),
     onCreateLogin: vi.fn(),
+    onResetPassword: vi.fn(),
     onDeactivateLogin: vi.fn(),
     onReactivateLogin: vi.fn(),
     onWithdraw: vi.fn(),
@@ -82,10 +83,21 @@ describe("MemberDetailsModal", () => {
 
     expect(screen.getByRole("button", { name: "Deactivate login" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Create login" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reset login password" })).toBeInTheDocument();
     // A recorded exit stands, so it can't be recorded again.
     expect(screen.queryByRole("button", { name: "Record exit" })).not.toBeInTheDocument();
     expect(screen.getByText("Relocated")).toBeInTheDocument();
   });
+
+  it.each(["suspended", "deactivated"] as const)(
+    "requires reactivation instead of offering password reset for a %s login",
+    (status) => {
+      renderDetails({ ...exitedMember, login_account_status: status });
+
+      expect(screen.getByRole("button", { name: "Reactivate login" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Reset login password" })).not.toBeInTheDocument();
+    }
+  );
 
   it("keeps a conflicted member viewable but withholds every action", () => {
     renderDetails(conflictedMember);

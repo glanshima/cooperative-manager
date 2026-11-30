@@ -1,6 +1,8 @@
-import { formatMoney } from "@/components/deductions/labels";
+"use client";
+
 import type { Member } from "@/lib/api";
 
+import { moneyText, useBalanceVisibility } from "../BalanceVisibility";
 import DashboardIcon from "../icons";
 import styles from "../dashboard.module.css";
 
@@ -18,6 +20,7 @@ function maskedAccount(number: string | null | undefined) {
 }
 
 export default function MembershipCard({ member }: { member: Member }) {
+  const { visible } = useBalanceVisibility();
   const exited = Boolean(member.membership_exit_date);
   const financial = member.status === "financial";
   const label = exited
@@ -54,7 +57,7 @@ export default function MembershipCard({ member }: { member: Member }) {
           <dt className={styles.detailTerm}>Monthly savings</dt>
           <dd className={styles.detailValue}>
             {member.monthly_contribution_amount
-              ? `₦${formatMoney(member.monthly_contribution_amount)}`
+              ? moneyText(visible.savings, member.monthly_contribution_amount)
               : "Not set"}
           </dd>
         </div>

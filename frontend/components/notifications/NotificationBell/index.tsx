@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 
 import type { Notification } from "@/lib/api";
 
+import CloseButton from "@/components/ui/CloseButton";
 import { useNotifications } from "../hooks/useNotifications";
 import styles from "./NotificationBell.module.css";
 
@@ -149,11 +150,14 @@ export default function NotificationBell({ tone = "light" }: { tone?: "light" | 
             >
               <div className={styles.panelHeader}>
                 <strong>Notifications</strong>
-                {unreadCount > 0 && (
-                  <button type="button" className={styles.markAll} onClick={markAllRead}>
-                    Mark all as read
-                  </button>
-                )}
+                <div className={styles.headerActions}>
+                  {unreadCount > 0 && (
+                    <button type="button" className={styles.markAll} onClick={markAllRead}>
+                      Mark all as read
+                    </button>
+                  )}
+                  <CloseButton size="sm" label="Close notifications" onClick={() => close(true)} />
+                </div>
               </div>
 
               {error && <p className={styles.empty}>{error}</p>}

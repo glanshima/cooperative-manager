@@ -19,11 +19,12 @@ leak data into each other and don't require a fresh database per run.
 """
 import os
 import uuid
+from datetime import datetime
 from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.orm import sessionmaker
 
 os.environ.setdefault("SECRET_KEY", "test-only-secret-do-not-use-in-production")
@@ -198,4 +199,17 @@ def make_role(db_session, name=None, requires_member_link=False, permission_code
 
 def auth_headers(user) -> dict:
     token, jti, expires_at = create_access_token(user_id=str(user.id), role=user.role.value)
+    db = inspect(user).session
+    if db is None:
+        raise RuntimeError("auth_headers requires a user attached to a test database session")
+    db.add(
+        models.AuthSession(
+            jti=jti,
+            user_id=user.id,
+            issued_at=datetime.utcnow(),
+            last_activity_at=datetime.utcnow(),
+            expires_at=expires_at,
+        )
+    )
+    db.flush()
     return {"Authorization": f"Bearer {token}"}

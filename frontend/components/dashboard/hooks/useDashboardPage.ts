@@ -560,6 +560,10 @@ export function useDashboardPage(authLoading: boolean, user: CurrentUser | null,
     auth: { user, logout },
     loading,
     member,
+    // Profile-photo mutations return the updated record; this patches it
+    // straight into state so the shell avatar and card react without a
+    // full re-read.
+    setMember,
     settings,
     deductionsEnabled: settings ? settings.deductions_module_enabled : false,
     summary: { savings, deductions, loanBalance, notifications, activity },

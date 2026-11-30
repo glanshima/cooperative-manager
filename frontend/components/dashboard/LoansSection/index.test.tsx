@@ -1,9 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Loan } from "@/lib/api";
 
+import { BalanceVisibilityProvider } from "../BalanceVisibility";
 import type { DashboardPageModel } from "../hooks/useDashboardPage";
 import LoansSection from "./index";
 
@@ -97,5 +98,31 @@ describe("LoansSection fee handling", () => {
   it("takes the fee action away from a conflicted row", () => {
     render(<LoansSection loans={model([{ ...base, conflicted: true }])} />);
     expect(screen.queryByRole("button", { name: "Pay fee" })).not.toBeInTheDocument();
+  });
+
+  it("masks every loan figure when loan visibility is off but keeps the row usable", () => {
+    window.sessionStorage.setItem(
+      "mact_balance_visibility",
+      JSON.stringify({ savings: true, loans: false, deductions: true })
+    );
+
+    render(
+      <BalanceVisibilityProvider>
+        <LoansSection loans={model([base])} />
+      </BalanceVisibilityProvider>
+    );
+
+    expect(screen.queryByText("200000.00")).not.toBeInTheDocument();
+    expect(screen.queryByText("33333.33")).not.toBeInTheDocument();
+    expect(screen.queryByText(/500\.00/)).not.toBeInTheDocument();
+    // Three standalone cells mask outright; the fee mask sits inside its
+    // status cell, so the whole row shows four masks in total.
+    expect(screen.getAllByText("••••••")).toHaveLength(3);
+    expect(
+      screen.getByText((_, el) => el?.textContent === "Due (••••••)")
+    ).toBeInTheDocument();
+    expect(screen.getByText("Quick Loan")).toBeInTheDocument();
+    expect(screen.getByText("active")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pay fee" })).toBeEnabled();
   });
 });

@@ -435,7 +435,7 @@ def test_admin_cannot_create_or_reset_next_of_kins_login(client, db_session, see
 
     create_res = client.post(
         "/api/auth/create-member-login",
-        json={"member_id": str(target.id), "temporary_password": "Passw0rd!"},
+        json={"member_id": str(target.id)},
         headers=auth_headers(admin),
     )
     assert create_res.status_code == 409
@@ -444,7 +444,7 @@ def test_admin_cannot_create_or_reset_next_of_kins_login(client, db_session, see
     make_member_user(db_session, target)
     reset_res = client.post(
         "/api/auth/reset-member-password",
-        json={"member_id": str(target.id), "temporary_password": "Passw0rd!"},
+        json={"member_id": str(target.id)},
         headers=auth_headers(admin),
     )
     assert reset_res.status_code == 409

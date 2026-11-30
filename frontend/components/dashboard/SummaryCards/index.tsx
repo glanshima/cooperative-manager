@@ -1,4 +1,6 @@
-import { formatMoney } from "@/components/deductions/labels";
+"use client";
+
+import { moneyText, useBalanceVisibility } from "../BalanceVisibility";
 import type { MemberDeductions, MemberLoanBalance, MemberSavings } from "@/lib/api";
 import { monthLabel } from "@/lib/month";
 
@@ -34,6 +36,7 @@ export default function SummaryCards({
   const months = savings?.months_contributed ?? 0;
   const activeLoans = loanBalance?.active_loan_count ?? 0;
   const status = deductions?.status ? STATUS[deductions.status] : null;
+  const { visible } = useBalanceVisibility();
 
   return (
     <div className={styles.statGrid}>
@@ -45,7 +48,7 @@ export default function SummaryCards({
           <h2 className={styles.statLabel}>Total savings</h2>
           {savings ? (
             <>
-              <p className={styles.statValue}>₦{formatMoney(savings.savings_balance)}</p>
+              <p className={styles.statValue}>{moneyText(visible.savings, savings.savings_balance)}</p>
               <p className={styles.statHint}>
                 {months === 0
                   ? "No confirmed savings yet"
@@ -78,7 +81,7 @@ export default function SummaryCards({
           ) : loanBalance ? (
             <>
               <p className={styles.statValue}>
-                ₦{formatMoney(loanBalance.total_outstanding_balance)}
+                {moneyText(visible.loans, loanBalance.total_outstanding_balance)}
               </p>
               <p className={styles.statHint}>
                 {activeLoans === 0
@@ -111,14 +114,14 @@ export default function SummaryCards({
             </>
           ) : deductions ? (
             <>
-              <p className={styles.statValue}>₦{formatMoney(deductions.total)}</p>
+              <p className={styles.statValue}>{moneyText(visible.deductions, deductions.total)}</p>
               <span className={`${styles.chip} ${status?.tone ?? styles.chipMuted}`}>
                 {status?.label ?? "Not deducted"}
               </span>
               <p className={styles.statHint}>
                 {monthLabel(deductions.month)}
-                {Number(deductions.total) > 0
-                  ? ` · ₦${formatMoney(deductions.contribution)} to savings`
+                {Number(deductions.total) > 0 && visible.deductions && visible.savings
+                  ? ` · ${moneyText(true, deductions.contribution)} to savings`
                   : ""}
               </p>
             </>

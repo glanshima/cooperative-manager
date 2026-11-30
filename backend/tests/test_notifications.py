@@ -511,7 +511,7 @@ def test_creating_a_member_login_welcomes_the_account(client, db_session):
 
     response = client.post(
         "/api/auth/create-member-login",
-        json={"member_id": str(member.id), "temporary_password": "Passw0rd!"},
+        json={"member_id": str(member.id)},
         headers=auth_headers(admin),
     )
 

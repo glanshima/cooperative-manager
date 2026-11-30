@@ -1,4 +1,5 @@
 import Modal from "@/components/ui/Modal";
+import MemberPhotoEditor from "@/components/ui/MemberPhotoEditor";
 import { ConflictNotice } from "@/components/ui/ConflictMarker";
 import { formatMoney } from "@/components/deductions/labels";
 import type { Member } from "@/lib/api";
@@ -29,9 +30,13 @@ export default function MemberDetailsModal({
   onEdit,
   onDelete,
   onCreateLogin,
+  onResetPassword,
   onDeactivateLogin,
   onReactivateLogin,
   onWithdraw,
+  credentialBusy = false,
+  canManagePhoto = false,
+  onPhotoChanged,
 }: {
   member: Member;
   canViewSavings: boolean;
@@ -40,9 +45,13 @@ export default function MemberDetailsModal({
   onEdit: (member: Member) => void;
   onDelete: (id: string) => void;
   onCreateLogin: (member: Member) => void;
+  onResetPassword: (member: Member) => void;
   onDeactivateLogin: (member: Member) => void;
   onReactivateLogin: (member: Member) => void;
   onWithdraw: (member: Member) => void;
+  credentialBusy?: boolean;
+  canManagePhoto?: boolean;
+  onPhotoChanged?: () => void;
 }) {
   return (
     <Modal
@@ -138,6 +147,13 @@ export default function MemberDetailsModal({
         )}
       </dl>
 
+      {/* Admin-side photo management sits with the record, not the action
+          list, because it is viewable data as much as a mutation; a
+          conflicted record is read-only for this officer. */}
+      {canManagePhoto && !member.conflicted && (
+        <MemberPhotoEditor member={member} scope="admin" onUpdated={() => onPhotoChanged?.()} />
+      )}
+
       <MemberSettlementPanel
         member={member}
         canView={canViewSavings}
@@ -164,8 +180,26 @@ export default function MemberDetailsModal({
           </li>
           {!member.login_account_status && (
             <li>
-              <button type="button" className="link-button" onClick={() => onCreateLogin(member)}>
-                Create login
+              <button
+                type="button"
+                className="link-button"
+                disabled={credentialBusy}
+                onClick={() => onCreateLogin(member)}
+              >
+                {credentialBusy ? "Creating login…" : "Create login"}
+              </button>
+            </li>
+          )}
+          {(member.login_account_status === "active" ||
+            member.login_account_status === "pending") && (
+            <li>
+              <button
+                type="button"
+                className="link-button"
+                disabled={credentialBusy}
+                onClick={() => onResetPassword(member)}
+              >
+                Reset login password
               </button>
             </li>
           )}

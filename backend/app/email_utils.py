@@ -403,3 +403,34 @@ def password_reset_email_html(
       </p>
     """
     return _layout("Password reset request", body, brand)
+
+
+def account_setup_email_html(
+    recipient_name: str,
+    setup_url: str,
+    expires_minutes: int = 30,
+    *,
+    brand: CooperativeBrand = DEFAULT_BRAND,
+) -> str:
+    safe_url = html_module.escape(setup_url, quote=True)
+    body = f"""
+      <p>Dear {html_module.escape(recipient_name)},</p>
+      <p>Your {html_module.escape(brand.name)} member login has been created. Choose your own password to activate it:</p>
+      <p style="margin: 24px 0;">
+        <a href="{safe_url}" style="background-color: #0876c9; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block; font-weight: bold;">
+          Set Up Login
+        </a>
+      </p>
+      <p style="color: #60748c; font-size: 14px;">
+        Or copy and paste this link into your browser:<br/>
+        <a href="{safe_url}" style="color: #0876c9;">{safe_url}</a>
+      </p>
+      <p style="color: #60748c; font-size: 14px;">
+        This link is single-use and will expire in <strong>{int(expires_minutes)} minutes</strong>.
+      </p>
+      <hr style="border: none; border-top: 1px solid #e6ebf1; margin: 24px 0;" />
+      <p style="color: #8a9aad; font-size: 12px;">
+        If you were not expecting this login, contact the cooperative administrator. Do not share this link with anyone.
+      </p>
+    """
+    return _layout("Set up your member login", body, brand)

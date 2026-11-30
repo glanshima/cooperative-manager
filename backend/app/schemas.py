@@ -22,6 +22,8 @@ from .models import (
     PayrollDeductionLineCategory,
     DeductionWorklistEntryState,
     AccountStatus,
+    CredentialDeliveryMethod,
+    CredentialDeliveryStatus,
     SettlementPayoutStatus,
     SettlementPaymentMethod,
     CashbookAccountKind,
@@ -244,6 +246,10 @@ class NextOfKinMemberSummary(BaseModel):
     psn: str
     name: str
     phone: Optional[str] = None
+    # Workstream H: the Member model's photo_url never leaves the server;
+    # the has_photo hybrid property is what projections expose so the
+    # avatar component can choose photo vs monogram.
+    has_photo: bool = False
 
 
 class MemberOut(MemberBase):
@@ -252,6 +258,11 @@ class MemberOut(MemberBase):
     id: uuid.UUID
     created_at: datetime
     updated_at: datetime
+
+    # Workstream H: computed from the Member photo_url hybrid property.
+    # The URL itself is never serialized -- photos are delivered only via
+    # the authenticated GET /api/members/{id}/photo endpoint.
+    has_photo: bool = False
 
     membership_exit_date: Optional[date] = None
     membership_exit_reason: Optional[str] = None
@@ -595,22 +606,58 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class SessionStatusOut(BaseModel):
+    expires_at: datetime
+    idle_expires_at: datetime
+    warning_at: datetime
+    last_activity_at: Optional[datetime] = None
+    server_time: datetime
+    idle_timeout_seconds: int
+    can_continue: bool
+
+
 class LoginResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     role: UserRole
     must_change_password: bool
+    session: SessionStatusOut
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: str
+    current_password: Optional[str] = None
     new_password: str
+    setup_token: Optional[str] = None
 
 
 class CreateMemberLoginRequest(BaseModel):
     """Admin-only: provisions a login for an existing member."""
+    model_config = ConfigDict(extra="forbid")
+
     member_id: uuid.UUID
-    temporary_password: str
+
+
+class ResetMemberPasswordRequest(BaseModel):
+    """Admin-only: issues a replacement first-login credential."""
+    model_config = ConfigDict(extra="forbid")
+
+    member_id: uuid.UUID
+
+
+class VerifySetupTokenRequest(BaseModel):
+    token: str
+
+
+class MemberCredentialDeliveryOut(BaseModel):
+    user_id: uuid.UUID
+    member_id: uuid.UUID
+    username: str
+    account_status: AccountStatus
+    delivery_method: CredentialDeliveryMethod
+    delivery_status: CredentialDeliveryStatus
+    expires_at: datetime
+    temporary_password: Optional[str] = None
+    message: str
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -1511,6 +1558,20 @@ class LogoUploadIn(BaseModel):
 
     _validate_logo_type = field_validator("content_type")(validation.validate_logo_content_type)
     _validate_logo_b64 = field_validator("image_base64")(validation.validate_logo_base64)
+
+
+class ProfilePhotoUploadIn(BaseModel):
+    """Member profile picture upload. The bytes are decoded and re-encoded
+    server-side (see app/profile_photo.py); these validators only bound the
+    transport envelope. The stored blob URL is never returned -- clients
+    learn only that a photo exists and fetch it via the authenticated
+    photo endpoint."""
+
+    content_type: str
+    image_base64: str
+
+    _validate_photo_type = field_validator("content_type")(validation.validate_photo_content_type)
+    _validate_photo_b64 = field_validator("image_base64")(validation.validate_photo_base64)
 
 
 # ---------------------------------------------------------------------------

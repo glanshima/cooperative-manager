@@ -1,10 +1,10 @@
-import { apiFetch } from "./client";
+import { apiFetch, apiFetchBlobUrl } from "./client";
 
 export type MemberStatus = "financial" | "non_financial";
 
 // Mirrors the backend's AccountStatus enum (models.py) -- present here
 // only for login_account_status below.
-export type LoginAccountStatus = "active" | "deactivated" | "suspended";
+export type LoginAccountStatus = "pending" | "active" | "deactivated" | "suspended";
 
 export interface Member {
   id: string;
@@ -55,7 +55,17 @@ export interface Member {
   // before this remediation, not auto-converted -- see the Phase 1
   // report). See schemas.py's MemberOut docstring.
   next_of_kin_is_member?: boolean | null;
-  next_of_kin_member?: { id: string; psn: string; name: string; phone?: string | null } | null;
+  next_of_kin_member?: {
+    id: string;
+    psn: string;
+    name: string;
+    phone?: string | null;
+    has_photo?: boolean;
+  } | null;
+  // Workstream H (profile pictures): the stored blob URL is never sent to
+  // the client -- fetch the bytes with fetchMemberPhotoUrl when a picture
+  // is wanted, and fall back to the last-name monogram when this is false.
+  has_photo?: boolean;
   // True when this member is linked to the signed-in officer by an active
   // conflict-of-interest relationship: the record stays visible, but every
   // action on it is refused (409) until another officer acts.
@@ -178,6 +188,43 @@ export async function getMyDeductions(month?: string): Promise<MemberDeductions>
   return apiFetch<MemberDeductions>("/api/members/me/deductions", {
     searchParams: month ? { month } : undefined,
   });
+}
+
+// --- Profile pictures (Workstream H) -------------------------------------
+// Photos are delivered only to authenticated callers, so an <img src> can't
+// reference them directly: fetchMemberPhotoUrl pulls the bytes with the
+// bearer token and returns an object URL (null on any failure -- no photo,
+// no permission, offline -- so avatars always degrade to the monogram).
+// The caller revokes the URL when it is done with it.
+
+export async function fetchMemberPhotoUrl(memberId: string): Promise<string | null> {
+  return apiFetchBlobUrl(`/api/members/${memberId}/photo`);
+}
+
+export async function uploadMyPhoto(contentType: string, imageBase64: string): Promise<Member> {
+  return apiFetch<Member>("/api/members/me/photo", {
+    method: "PUT",
+    body: { content_type: contentType, image_base64: imageBase64 },
+  });
+}
+
+export async function deleteMyPhoto(): Promise<Member> {
+  return apiFetch<Member>("/api/members/me/photo", { method: "DELETE" });
+}
+
+export async function uploadMemberPhoto(
+  memberId: string,
+  contentType: string,
+  imageBase64: string
+): Promise<Member> {
+  return apiFetch<Member>(`/api/members/${memberId}/photo`, {
+    method: "PUT",
+    body: { content_type: contentType, image_base64: imageBase64 },
+  });
+}
+
+export async function deleteMemberPhoto(memberId: string): Promise<Member> {
+  return apiFetch<Member>(`/api/members/${memberId}/photo`, { method: "DELETE" });
 }
 
 export async function createMember(input: MemberInput): Promise<Member> {

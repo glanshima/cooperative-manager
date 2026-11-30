@@ -1,6 +1,8 @@
-import { formatMoney } from "@/components/deductions/labels";
+"use client";
+
 import type { MemberLoanBalance, MemberSavings } from "@/lib/api";
 
+import { moneyText, useBalanceVisibility } from "../BalanceVisibility";
 import styles from "../dashboard.module.css";
 
 function widthOf(value: number, max: number) {
@@ -23,12 +25,16 @@ export default function AccountOverview({
   const owed =
     loansEnabled && loanBalance ? Number(loanBalance.total_outstanding_balance) : null;
   const max = Math.max(saved ?? 0, owed ?? 0);
+  const { visible } = useBalanceVisibility();
+  // A bar's width compares both sides, so either category being hidden takes
+  // the bars and the comparative sentence out entirely.
+  const comparisonsShown = visible.savings && visible.loans;
 
   return (
     <section className={styles.panel}>
       <div className={styles.panelHead}>
         <h2 className={styles.panelTitle}>Account overview</h2>
-        {saved !== null && (
+        {saved !== null && comparisonsShown && (
           <p className={styles.panelNote}>
             {saved > 0 && owed !== null
               ? saved >= owed
@@ -47,15 +53,17 @@ export default function AccountOverview({
             <div className={styles.compareHead}>
               <span className={styles.compareLabel}>Savings</span>
               <span className={styles.compareValue}>
-                {saved === null ? "Unavailable" : `₦${formatMoney(saved)}`}
+                {saved === null ? "Unavailable" : moneyText(visible.savings, saved)}
               </span>
             </div>
-            <div className={styles.track}>
-              <div
-                className={`${styles.bar} ${styles.barSavings}`}
-                style={{ width: `${widthOf(saved ?? 0, max)}%` }}
-              />
-            </div>
+            {comparisonsShown && (
+              <div className={styles.track}>
+                <div
+                  className={`${styles.bar} ${styles.barSavings}`}
+                  style={{ width: `${widthOf(saved ?? 0, max)}%` }}
+                />
+              </div>
+            )}
           </div>
 
           {loansEnabled && (
@@ -63,15 +71,17 @@ export default function AccountOverview({
               <div className={styles.compareHead}>
                 <span className={styles.compareLabel}>Outstanding loan</span>
                 <span className={styles.compareValue}>
-                  {owed === null ? "Unavailable" : `₦${formatMoney(owed)}`}
+                  {owed === null ? "Unavailable" : moneyText(visible.loans, owed)}
                 </span>
               </div>
-              <div className={styles.track}>
-                <div
-                  className={`${styles.bar} ${styles.barLoans}`}
-                  style={{ width: `${widthOf(owed ?? 0, max)}%` }}
-                />
-              </div>
+              {comparisonsShown && (
+                <div className={styles.track}>
+                  <div
+                    className={`${styles.bar} ${styles.barLoans}`}
+                    style={{ width: `${widthOf(owed ?? 0, max)}%` }}
+                  />
+                </div>
+              )}
             </div>
           )}
 

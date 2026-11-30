@@ -1,4 +1,5 @@
 import type { Member } from "@/lib/api";
+import MemberAvatar from "@/components/ui/MemberAvatar";
 import Pagination from "@/components/ui/Pagination";
 import Table from "@/components/ui/Table";
 import { ConflictMarker } from "@/components/ui/ConflictMarker";
@@ -45,7 +46,16 @@ export default function MemberTable({
                 <tr key={m.id} style={{ borderBottom: "1px solid #eee" }}>
                   <td>{m.psn?.replace("MCT-", "") ?? ""}</td>
                   <td>
-                    {m.name}
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                      <MemberAvatar
+                        memberId={m.id}
+                        hasPhoto={m.has_photo}
+                        lastName={m.last_name}
+                        name={m.name}
+                        size={28}
+                      />
+                      {m.name}
+                    </span>
                     {/* A conflicted member's record stays in the list --
                         this officer just isn't the one who may change it. */}
                     {m.conflicted && (

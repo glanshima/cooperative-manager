@@ -3,13 +3,14 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import type { MembersPageModel } from "../hooks/useMembersPage";
 import ContributionReviewPanel from "../ContributionReviewPanel";
 import MemberDetailsModal from "../MemberDetailsModal";
+import MemberCredentialDeliveryModal from "../MemberCredentialDeliveryModal";
 import MemberFilters from "../MemberFilters";
 import MemberForm from "../MemberForm";
 import MemberSearch from "../MemberSearch";
 import MemberTable from "../MemberTable";
 
 export default function MembersView({ model }: { model: MembersPageModel }) {
-  const { table, filters, contributions, details } = model;
+  const { table, filters, contributions, details, credentials } = model;
 
   return (
     <main className="page page--1100">
@@ -96,9 +97,21 @@ export default function MembersView({ model }: { model: MembersPageModel }) {
           }}
           onDelete={table.onDelete}
           onCreateLogin={table.onCreateLogin}
+          onResetPassword={table.onResetPassword}
+          credentialBusy={credentials.busy}
           onDeactivateLogin={table.onDeactivateLogin}
           onReactivateLogin={table.onReactivateLogin}
           onWithdraw={table.onWithdraw}
+          canManagePhoto={model.photo.canManage}
+          onPhotoChanged={model.photo.afterChange}
+        />
+      )}
+
+      {credentials.current && (
+        <MemberCredentialDeliveryModal
+          memberName={credentials.current.member.name}
+          delivery={credentials.current.delivery}
+          onClose={credentials.close}
         />
       )}
 

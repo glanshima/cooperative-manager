@@ -1,12 +1,24 @@
 import { apiFetch, setToken, clearToken } from "./client";
+import { clearStoredSessionStatus, storeSessionStatus } from "../session";
 
 export type UserRole = "admin" | "member";
+
+export interface SessionStatus {
+  expires_at: string;
+  idle_expires_at: string;
+  warning_at: string;
+  last_activity_at?: string | null;
+  server_time: string;
+  idle_timeout_seconds: number;
+  can_continue: boolean;
+}
 
 export interface LoginResponse {
   access_token: string;
   token_type: string;
   role: UserRole;
   must_change_password: boolean;
+  session: SessionStatus;
 }
 
 export type AccountStatus = "pending" | "active" | "suspended" | "deactivated";
@@ -35,6 +47,7 @@ export async function login(username: string, password: string): Promise<LoginRe
     body: { username, password },
   });
   setToken(result.access_token);
+  storeSessionStatus(result.session);
   return result;
 }
 
@@ -44,30 +57,61 @@ export function logout() {
   // cleared either way.
   apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
   clearToken();
+  clearStoredSessionStatus();
 }
 
 export async function getMe(): Promise<CurrentUser> {
   return apiFetch<CurrentUser>("/api/auth/me");
 }
 
-export async function changePassword(currentPassword: string, newPassword: string): Promise<CurrentUser> {
+export async function getSessionStatus(): Promise<SessionStatus> {
+  return apiFetch<SessionStatus>("/api/auth/session");
+}
+
+export async function continueSession(): Promise<SessionStatus> {
+  return apiFetch<SessionStatus>("/api/auth/continue-session", { method: "POST" });
+}
+
+export type CredentialDeliveryMethod = "email" | "temporary_password";
+export type CredentialDeliveryStatus = "pending" | "sent" | "failed" | "displayed" | "expired";
+
+export interface MemberCredentialDelivery {
+  user_id: string;
+  member_id: string;
+  username: string;
+  account_status: AccountStatus;
+  delivery_method: CredentialDeliveryMethod;
+  delivery_status: CredentialDeliveryStatus;
+  expires_at: string;
+  temporary_password?: string | null;
+  message: string;
+}
+
+export async function changePassword(
+  currentPassword: string | null,
+  newPassword: string,
+  setupToken?: string
+): Promise<CurrentUser> {
   return apiFetch<CurrentUser>("/api/auth/change-password", {
     method: "POST",
-    body: { current_password: currentPassword, new_password: newPassword },
+    body: {
+      new_password: newPassword,
+      ...(setupToken ? { setup_token: setupToken } : { current_password: currentPassword }),
+    },
   });
 }
 
-export async function createMemberLogin(memberId: string, temporaryPassword: string): Promise<CurrentUser> {
-  return apiFetch<CurrentUser>("/api/auth/create-member-login", {
+export async function createMemberLogin(memberId: string): Promise<MemberCredentialDelivery> {
+  return apiFetch<MemberCredentialDelivery>("/api/auth/create-member-login", {
     method: "POST",
-    body: { member_id: memberId, temporary_password: temporaryPassword },
+    body: { member_id: memberId },
   });
 }
 
-export async function resetMemberPassword(memberId: string, temporaryPassword: string): Promise<CurrentUser> {
-  return apiFetch<CurrentUser>("/api/auth/reset-member-password", {
+export async function resetMemberPassword(memberId: string): Promise<MemberCredentialDelivery> {
+  return apiFetch<MemberCredentialDelivery>("/api/auth/reset-member-password", {
     method: "POST",
-    body: { member_id: memberId, temporary_password: temporaryPassword },
+    body: { member_id: memberId },
   });
 }
 
@@ -80,6 +124,15 @@ export async function forgotPassword(identifier: string): Promise<{ message: str
 
 export async function verifyResetToken(token: string): Promise<{ valid: boolean }> {
   return apiFetch<{ valid: boolean }>("/api/auth/verify-reset-token", {
+    method: "POST",
+    body: { token },
+  });
+}
+
+export async function verifySetupToken(
+  token: string
+): Promise<{ valid: boolean; expires_at?: string }> {
+  return apiFetch<{ valid: boolean; expires_at?: string }>("/api/auth/verify-setup-token", {
     method: "POST",
     body: { token },
   });

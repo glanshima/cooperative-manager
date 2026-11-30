@@ -34,9 +34,10 @@ def test_brute_force_lockout(client, db_session):
         res = client.post("/api/auth/login", json={"username": "admin_lock", "password": "wrong"})
         assert res.status_code == 401
 
-    # 6th attempt, even with the CORRECT password, must be locked out.
+    # The locked account and an unknown account must look identical.
     res = client.post("/api/auth/login", json={"username": "admin_lock", "password": "Passw0rd!"})
-    assert res.status_code == 423
+    assert res.status_code == 401
+    assert res.json()["detail"] == "Invalid username or password"
 
 
 def test_deactivated_account_cannot_login(client, db_session):
@@ -71,18 +72,16 @@ def test_deactivated_admin_loses_access_immediately_on_existing_token(client, db
     assert res.status_code == 401
 
 
-def test_password_policy_rejects_weak_password(client, db_session):
+def test_create_member_login_rejects_admin_supplied_password(client, db_session):
     member = make_member(db_session)
     admin = make_admin_user(db_session, username="admin_policy", password="Passw0rd!", super_admin=True)
-    login = client.post("/api/auth/login", json={"username": "admin_policy", "password": "Passw0rd!"})
-    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
     res = client.post(
         "/api/auth/create-member-login",
         json={"member_id": str(member.id), "temporary_password": "short"},
-        headers=headers,
+        headers=auth_headers(admin),
     )
-    assert res.status_code == 400
+    assert res.status_code == 422
 
 
 def test_logout_revokes_session(client, db_session):
@@ -164,7 +163,7 @@ def test_create_member_login_requires_member_update_permission(client, db_sessio
 
     res = client.post(
         "/api/auth/create-member-login",
-        json={"member_id": str(member.id), "temporary_password": "ValidPassw0rd!"},
+        json={"member_id": str(member.id)},
         headers=auth_headers(admin),
     )
 

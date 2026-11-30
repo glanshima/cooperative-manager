@@ -5,6 +5,17 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from .. import models, schemas, audit_service, notification_service
+from ..credential_service import (
+    client_ip,
+    consume_temporary_credential,
+    enforce_login_rate_limit,
+    enforce_credential_issuance_rate_limits,
+    enforce_rate_limit,
+    get_setup_token,
+    invalidate_outstanding_tokens,
+    issue_member_credential,
+    revoke_sessions,
+)
 from ..account_lifecycle import (
     is_locked_out,
     record_failed_login,
@@ -13,21 +24,40 @@ from ..account_lifecycle import (
 )
 from ..auth import hash_password, verify_password, create_access_token
 from ..database import get_db
-from ..deps import get_current_user, require_admin, require_permission, user_permission_codes
+from ..deps import (
+    get_auth_session,
+    get_current_user,
+    get_optional_current_user,
+    require_admin,
+    require_permission,
+    user_permission_codes,
+)
 from ..self_conflict import require_no_member_conflict
+from ..session_service import (
+    CONTINUE_SESSION_RATE_LIMIT,
+    CONTINUE_SESSION_RATE_WINDOW_SECONDS,
+    legacy_session_status,
+    revoke_if_expired,
+    session_status,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 @router.post("/login", response_model=schemas.LoginResponse)
 def login(payload: schemas.LoginRequest, request: Request, db: Session = Depends(get_db)):
-    user = db.query(models.User).filter(models.User.username == payload.username).first()
+    enforce_login_rate_limit(db, payload.username, request)
+    user = (
+        db.query(models.User)
+        .filter(models.User.username == payload.username)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
 
     invalid = HTTPException(status_code=401, detail="Invalid username or password")
 
     if not user:
-        # Don't leak whether the username exists; still record the
-        # attempt for abuse monitoring, without an actor_user_id.
         audit_service.log_event(
             db,
             actor=None,
@@ -48,12 +78,29 @@ def login(payload: schemas.LoginRequest, request: Request, db: Session = Depends
             reason="account temporarily locked after repeated failed attempts",
             request=request,
         )
-        raise HTTPException(
-            status_code=423,
-            detail="This account is temporarily locked due to repeated failed login attempts. Try again later.",
-        )
+        raise invalid
 
-    if not user.is_active or user.account_status != models.AccountStatus.ACTIVE:
+    if user.account_status == models.AccountStatus.PENDING:
+        valid_temporary_credential = consume_temporary_credential(
+            db,
+            user,
+            payload.password,
+            request=request,
+        )
+        if not valid_temporary_credential or not verify_password(
+            payload.password, user.password_hash
+        ):
+            record_failed_login(db, user)
+            audit_service.log_event(
+                db,
+                actor=user,
+                event_type="auth.login_failed",
+                action="login",
+                reason="invalid or expired first-login credential",
+                request=request,
+            )
+            raise invalid
+    elif not user.is_active or user.account_status != models.AccountStatus.ACTIVE:
         audit_service.log_event(
             db,
             actor=user,
@@ -63,8 +110,7 @@ def login(payload: schemas.LoginRequest, request: Request, db: Session = Depends
             request=request,
         )
         raise invalid
-
-    if not verify_password(payload.password, user.password_hash):
+    elif not verify_password(payload.password, user.password_hash):
         record_failed_login(db, user)
         audit_service.log_event(
             db,
@@ -79,10 +125,13 @@ def login(payload: schemas.LoginRequest, request: Request, db: Session = Depends
     record_successful_login(db, user)
 
     token, jti, expires_at = create_access_token(user_id=str(user.id), role=user.role.value)
+    now = datetime.utcnow()
     ip = request.client.host if request.client else None
     session = models.AuthSession(
         jti=jti,
         user_id=user.id,
+        issued_at=now,
+        last_activity_at=now,
         expires_at=expires_at,
         ip_address=ip,
         user_agent=request.headers.get("user-agent"),
@@ -98,6 +147,7 @@ def login(payload: schemas.LoginRequest, request: Request, db: Session = Depends
         access_token=token,
         role=user.role,
         must_change_password=user.must_change_password,
+        session=session_status(session, user.role, datetime.utcnow()),
     )
 
 
@@ -129,59 +179,211 @@ def logout(
     return None
 
 
+@router.get("/session", response_model=schemas.SessionStatusOut)
+def get_session_status(
+    request: Request,
+    current_user: models.User = Depends(get_current_user),
+    auth_session: models.AuthSession | None = Depends(get_auth_session),
+):
+    now = datetime.utcnow()
+    if auth_session is not None:
+        return session_status(auth_session, current_user.role, now)
+    expires_at = datetime.utcfromtimestamp(request.state.token_payload["exp"])
+    return legacy_session_status(expires_at, now)
+
+
+@router.post("/continue-session", response_model=schemas.SessionStatusOut)
+def continue_session(
+    request: Request,
+    current_user: models.User = Depends(get_current_user),
+    auth_session: models.AuthSession | None = Depends(get_auth_session),
+    db: Session = Depends(get_db),
+):
+    if auth_session is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    enforce_rate_limit(
+        db,
+        f"session:continue:{current_user.id}",
+        CONTINUE_SESSION_RATE_LIMIT,
+        CONTINUE_SESSION_RATE_WINDOW_SECONDS,
+    )
+    user = (
+        db.query(models.User)
+        .filter(models.User.id == current_user.id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if user.account_status != models.AccountStatus.PENDING and (
+        not user.is_active or user.account_status != models.AccountStatus.ACTIVE
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    session = (
+        db.query(models.AuthSession)
+        .filter(models.AuthSession.jti == auth_session.jti)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if session is None or session.user_id != user.id:
+        raise HTTPException(
+            status_code=401,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    now = datetime.utcnow()
+    reason = revoke_if_expired(session, user.role, now)
+    if session.revoked_at is not None or reason:
+        if reason:
+            db.commit()
+        raise HTTPException(
+            status_code=401,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    session.last_activity_at = now
+    db.commit()
+    db.refresh(session)
+    audit_service.log_event(
+        db,
+        actor=user,
+        event_type="auth.session_continued",
+        action="update",
+        entity_type="auth_session",
+        entity_id=str(session.id),
+        request=request,
+    )
+    return session_status(session, user.role, datetime.utcnow())
+
+
 @router.post("/change-password", response_model=schemas.UserOut)
 def change_password(
     payload: schemas.ChangePasswordRequest,
     request: Request,
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User | None = Depends(get_optional_current_user),
     db: Session = Depends(get_db),
 ):
-    if not verify_password(payload.current_password, current_user.password_hash):
-        raise HTTPException(status_code=401, detail="Current password is incorrect")
-
     error = validate_password_strength(payload.new_password)
     if error:
         raise HTTPException(status_code=400, detail=error)
 
-    current_user.password_hash = hash_password(payload.new_password)
-    current_user.must_change_password = False
+    setup_record = None
+    if payload.setup_token:
+        setup_record = get_setup_token(db, payload.setup_token, request=request, lock=True)
+        user = (
+            db.query(models.User)
+            .filter(models.User.id == setup_record.user_id)
+            .with_for_update()
+            .first()
+        )
+        if not user:
+            raise HTTPException(status_code=404, detail="User account not found")
+    else:
+        if current_user is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication is required to change your password",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        user = (
+            db.query(models.User)
+            .filter(models.User.id == current_user.id)
+            .populate_existing()
+            .with_for_update()
+            .first()
+        )
+        if not user or not payload.current_password or not verify_password(
+            payload.current_password, user.password_hash
+        ):
+            raise HTTPException(status_code=401, detail="Current password is incorrect")
 
-    # Revoke all OTHER active sessions for this user (preserving current session)
-    auth_header = request.headers.get("authorization", "")
-    token = auth_header.split(" ", 1)[1] if auth_header.lower().startswith("bearer ") else None
-    from ..auth import decode_access_token
-    payload_jwt = decode_access_token(token) if token else None
-    current_jti = payload_jwt.get("jti") if payload_jwt else None
-
-    for session in db.query(models.AuthSession).filter(
-        models.AuthSession.user_id == current_user.id,
-        models.AuthSession.revoked_at.is_(None),
-        models.AuthSession.jti != current_jti,
+    if user.account_status in (
+        models.AccountStatus.SUSPENDED,
+        models.AccountStatus.DEACTIVATED,
     ):
-        session.revoked_at = datetime.utcnow()
-        session.revoked_reason = "password_changed"
+        raise HTTPException(
+            status_code=403,
+            detail="This account is currently suspended or deactivated. Contact an administrator.",
+        )
+
+    user.password_hash = hash_password(payload.new_password)
+    user.must_change_password = False
+    user.failed_login_count = 0
+    user.locked_until = None
+    if user.account_status == models.AccountStatus.PENDING:
+        user.account_status = models.AccountStatus.ACTIVE
+        user.is_active = True
+        user.status_reason = None
+        user.status_changed_at = datetime.utcnow()
+        user.status_changed_by_user_id = user.id
+
+    if setup_record is not None:
+        setup_record.used_at = datetime.utcnow()
+        invalidate_outstanding_tokens(db, user, setup_record.id)
+        revoke_sessions(db, user, "first_login_setup")
+    else:
+        invalidate_outstanding_tokens(db, user, None)
+        auth_header = request.headers.get("authorization", "")
+        token = auth_header.split(" ", 1)[1] if auth_header.lower().startswith("bearer ") else None
+        from ..auth import decode_access_token
+
+        payload_jwt = decode_access_token(token) if token else None
+        current_jti = payload_jwt.get("jti") if payload_jwt else None
+        for session in db.query(models.AuthSession).filter(
+            models.AuthSession.user_id == user.id,
+            models.AuthSession.revoked_at.is_(None),
+            models.AuthSession.jti != current_jti,
+        ):
+            session.revoked_at = datetime.utcnow()
+            session.revoked_reason = "password_changed"
 
     notification_service.notify(
         db,
-        user_id=current_user.id,
+        user_id=user.id,
         category=models.NotificationCategory.ACCOUNT,
         title="Password changed",
-        body="Your password was changed and your other sessions were signed out.",
+        body=(
+            "Your login is active and your password was changed."
+            if setup_record is not None
+            else "Your password was changed and your other sessions were signed out."
+        ),
     )
 
     db.commit()
-    db.refresh(current_user)
+    db.refresh(user)
 
     audit_service.log_event(
         db,
-        actor=current_user,
-        event_type="auth.password_changed",
+        actor=user,
+        event_type=(
+            "auth.first_login_setup_completed"
+            if setup_record is not None
+            else "auth.password_changed"
+        ),
         action="update",
         entity_type="user",
-        entity_id=str(current_user.id),
+        entity_id=str(user.id),
         request=request,
     )
-    return current_user
+    return user
 
 
 @router.get("/me", response_model=schemas.UserOut)
@@ -200,7 +402,39 @@ def get_me(
     return out.model_copy(update=update)
 
 
-@router.post("/create-member-login", response_model=schemas.UserOut, status_code=201)
+@router.post("/verify-setup-token")
+def verify_setup_token(payload: schemas.VerifySetupTokenRequest, db: Session = Depends(get_db)):
+    record = get_setup_token(db, payload.token)
+    return {"valid": True, "expires_at": record.expires_at}
+
+
+def _credential_delivery_response(user, member, issued):
+    if issued.temporary_password is not None:
+        message = (
+            "Temporary password generated. Copy it now; it will not be shown again "
+            "and expires in 24 hours."
+        )
+    elif issued.record.delivery_status == models.CredentialDeliveryStatus.FAILED:
+        message = (
+            "The login remains pending because the setup email could not be delivered. "
+            "Issue a replacement credential after correcting the email address."
+        )
+    else:
+        message = "A single-use account setup link was sent to the member's email address."
+    return schemas.MemberCredentialDeliveryOut(
+        user_id=user.id,
+        member_id=member.id,
+        username=user.username,
+        account_status=user.account_status,
+        delivery_method=issued.record.delivery_method,
+        delivery_status=issued.record.delivery_status,
+        expires_at=issued.record.expires_at,
+        temporary_password=issued.temporary_password,
+        message=message,
+    )
+
+
+@router.post("/create-member-login", response_model=schemas.MemberCredentialDeliveryOut, status_code=201)
 def create_member_login(
     payload: schemas.CreateMemberLoginRequest,
     request: Request,
@@ -221,15 +455,12 @@ def create_member_login(
         request=request,
     )
 
-    # Login State Reconciliation Addendum: scoped to role == MEMBER
-    # specifically. An admin-role account can independently hold this
-    # same member_id (see self_conflict.py / Controlled Remediation
-    # Section 1 -- an EXCO officer's admin account and their own
-    # self-service member login are two separate User rows that may both
-    # legitimately reference the same member_id). Without this role
-    # filter, a member who already has an admin account linked to them
-    # would be incorrectly blocked from ever getting their own
-    # self-service PSN login.
+    enforce_credential_issuance_rate_limits(
+        db,
+        member_id=member.id,
+        issued_by_id=current_user.id,
+    )
+
     existing = (
         db.query(models.User)
         .filter(models.User.member_id == member.id, models.User.role == models.UserRole.MEMBER)
@@ -238,33 +469,28 @@ def create_member_login(
     if existing:
         raise HTTPException(status_code=409, detail="This member already has a login")
 
-    error = validate_password_strength(payload.temporary_password)
-    if error:
-        raise HTTPException(status_code=400, detail=error)
-
     user = models.User(
         username=member.psn,
-        password_hash=hash_password(payload.temporary_password),
+        password_hash=hash_password(uuid.uuid4().hex + "A1!"),
         role=models.UserRole.MEMBER,
         member_id=member.id,
         must_change_password=True,
-        account_status=models.AccountStatus.ACTIVE,
+        account_status=models.AccountStatus.PENDING,
+        is_active=False,
+        status_reason="first-login credential setup pending",
+        status_changed_at=datetime.utcnow(),
+        status_changed_by_user_id=current_user.id,
     )
     db.add(user)
     db.flush()
-    notification_service.notify(
+    issued = issue_member_credential(
         db,
-        user_id=user.id,
-        category=models.NotificationCategory.ACCOUNT,
-        title="Your login is ready",
-        body=(
-            "Sign in with your PSN and the temporary password an officer gave "
-            "you. You will be asked to choose a new password."
-        ),
-        link_path="/dashboard",
+        user=user,
+        member=member,
+        issued_by=current_user,
+        request=request,
+        apply_rate_limits=False,
     )
-    db.commit()
-    db.refresh(user)
 
     audit_service.log_event(
         db,
@@ -276,53 +502,66 @@ def create_member_login(
         new_values={"username": user.username, "member_id": str(member.id)},
         request=request,
     )
-    return user
+    return _credential_delivery_response(user, member, issued)
 
 
-@router.post("/reset-member-password", response_model=schemas.UserOut)
+@router.post("/reset-member-password", response_model=schemas.MemberCredentialDeliveryOut)
 def reset_member_password(
-    payload: schemas.CreateMemberLoginRequest,
+    payload: schemas.ResetMemberPasswordRequest,
     request: Request,
     current_user: models.User = Depends(require_permission("member.update")),
     db: Session = Depends(get_db),
 ):
-    """Admin resets an existing member's password (e.g. they forgot it),
-    setting must_change_password again so the next login forces a reset."""
-    user = db.query(models.User).filter(
-        models.User.member_id == payload.member_id, models.User.role == models.UserRole.MEMBER
-    ).first()
+    member = db.query(models.Member).filter(models.Member.id == payload.member_id).first()
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    enforce_credential_issuance_rate_limits(
+        db,
+        member_id=member.id,
+        issued_by_id=current_user.id,
+    )
+
+    user = (
+        db.query(models.User)
+        .filter(
+            models.User.member_id == payload.member_id,
+            models.User.role == models.UserRole.MEMBER,
+        )
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
     if not user:
         raise HTTPException(status_code=404, detail="This member doesn't have a login yet")
 
     require_no_member_conflict(
         db,
         current_user,
-        user.member_id,
+        member,
         action_description="reset this member's password",
         entity_type="user",
         entity_id=str(user.id),
         request=request,
     )
 
-    error = validate_password_strength(payload.temporary_password)
-    if error:
-        raise HTTPException(status_code=400, detail=error)
+    if user.account_status in (
+        models.AccountStatus.SUSPENDED,
+        models.AccountStatus.DEACTIVATED,
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Suspended or deactivated logins must be reactivated before their password can be reset.",
+        )
 
-    user.password_hash = hash_password(payload.temporary_password)
-    user.must_change_password = True
-    # A password reset is also a reasonable moment to clear any lockout,
-    # since the admin has just verified the member's identity out of band.
-    user.failed_login_count = 0
-    user.locked_until = None
-    notification_service.notify(
+    issued = issue_member_credential(
         db,
-        user_id=user.id,
-        category=models.NotificationCategory.ACCOUNT,
-        title="Your password was reset",
-        body="An officer reset your password. You will be asked to choose a new one at your next sign-in.",
+        user=user,
+        member=member,
+        issued_by=current_user,
+        request=request,
+        apply_rate_limits=False,
     )
-    db.commit()
-    db.refresh(user)
 
     audit_service.log_event(
         db,
@@ -333,7 +572,7 @@ def reset_member_password(
         entity_id=str(user.id),
         request=request,
     )
-    return user
+    return _credential_delivery_response(user, member, issued)
 
 
 # ---------------------------------------------------------------------------
@@ -446,17 +685,23 @@ def forgot_password(
         )
         return schemas.GenericMessageResponse(message=generic_msg)
 
-    # Rate limiting: max N requests per 15 minutes per user
-    window_start = datetime.utcnow() - timedelta(minutes=PASSWORD_RESET_TOKEN_EXPIRE_MINUTES)
-    recent_count = (
-        db.query(models.PasswordResetToken)
-        .filter(
-            models.PasswordResetToken.user_id == user.id,
-            models.PasswordResetToken.created_at >= window_start,
+    window_seconds = PASSWORD_RESET_TOKEN_EXPIRE_MINUTES * 60
+    try:
+        enforce_rate_limit(
+            db,
+            f"recovery:user:{user.id}",
+            MAX_RECOVERY_REQUESTS_PER_WINDOW,
+            window_seconds,
         )
-        .count()
-    )
-    if recent_count >= MAX_RECOVERY_REQUESTS_PER_WINDOW:
+        enforce_rate_limit(
+            db,
+            f"recovery:ip:{ip or 'unknown'}",
+            MAX_RECOVERY_REQUESTS_PER_WINDOW * 5,
+            window_seconds,
+        )
+    except HTTPException as exc:
+        if exc.status_code != 429:
+            raise
         audit_service.log_event(
             db,
             actor=user,
@@ -469,37 +714,49 @@ def forgot_password(
         )
         return schemas.GenericMessageResponse(message=generic_msg)
 
-    # Generate high-entropy 256-bit token
     raw_token = secrets.token_urlsafe(32)
-    token_hash = _hash_token(raw_token)
     expires_at = datetime.utcnow() + timedelta(minutes=PASSWORD_RESET_TOKEN_EXPIRE_MINUTES)
-
     reset_token_record = models.PasswordResetToken(
         user_id=user.id,
-        token_hash=token_hash,
+        token_hash=_hash_token(raw_token),
         expires_at=expires_at,
         attempt_count=0,
+        purpose=models.PasswordTokenPurpose.RECOVERY,
+        delivery_method=models.CredentialDeliveryMethod.EMAIL,
+        delivery_status=models.CredentialDeliveryStatus.PENDING,
         ip_address=ip,
         user_agent=user_agent,
     )
     db.add(reset_token_record)
+    db.flush()
+    invalidate_outstanding_tokens(db, user, reset_token_record.id)
+    revoke_sessions(db, user, "recovery_requested")
     db.commit()
 
-    # Send reset link (raw token is only passed in the email URL, never stored in DB or logs)
     brand = current_brand(db)
     reset_url = f"{APP_URL.rstrip('/')}/reset-password?token={raw_token}"
-    email_html = password_reset_email_html(
-        recipient_name=name,
-        reset_url=reset_url,
-        expires_minutes=PASSWORD_RESET_TOKEN_EXPIRE_MINUTES,
-        brand=brand,
-    )
     result = send_email(
         to=email,
         subject=f"Password Reset Request - {brand.name}",
-        html=email_html,
+        html=password_reset_email_html(
+            recipient_name=name,
+            reset_url=reset_url,
+            expires_minutes=PASSWORD_RESET_TOKEN_EXPIRE_MINUTES,
+            brand=brand,
+        ),
         sender_name=brand.name,
+        idempotency_key=f"password-recovery:{reset_token_record.id}",
     )
+    reset_token_record.delivery_attempts += 1
+    reset_token_record.delivery_status = (
+        models.CredentialDeliveryStatus.SENT
+        if result.ok
+        else models.CredentialDeliveryStatus.FAILED
+    )
+    reset_token_record.delivery_completed_at = datetime.utcnow()
+    reset_token_record.delivery_message_id = result.message_id
+    reset_token_record.delivery_detail = result.detail
+    db.commit()
     if not result.ok:
         logger.warning("Password reset email not delivered (status=%s)", result.status)
 
@@ -510,6 +767,7 @@ def forgot_password(
         action="request_recovery",
         entity_type="user",
         entity_id=str(user.id),
+        new_values={"delivery_status": reset_token_record.delivery_status.value},
         request=request,
     )
     return schemas.GenericMessageResponse(message=generic_msg)
@@ -526,7 +784,12 @@ def verify_reset_token(payload: schemas.VerifyResetTokenRequest, db: Session = D
         .filter(models.PasswordResetToken.token_hash == token_hash)
         .first()
     )
-    if not token_record or token_record.used_at is not None:
+    if (
+        not token_record
+        or token_record.purpose != models.PasswordTokenPurpose.RECOVERY
+        or token_record.used_at is not None
+        or token_record.replaced_at is not None
+    ):
         raise HTTPException(
             status_code=400,
             detail="This password reset link is invalid or has already been used.",
@@ -575,6 +838,23 @@ def reset_password(
             event_type="auth.recovery_failed",
             action="reset_password",
             reason="unknown token hash",
+            request=request,
+        )
+        raise HTTPException(
+            status_code=400,
+            detail="This password reset link is invalid or has already been used.",
+        )
+
+    if (
+        token_record.purpose != models.PasswordTokenPurpose.RECOVERY
+        or token_record.replaced_at is not None
+    ):
+        audit_service.log_event(
+            db,
+            actor=token_record.user,
+            event_type="auth.recovery_failed",
+            action="reset_password",
+            reason="token is not an active recovery token",
             request=request,
         )
         raise HTTPException(
@@ -664,27 +944,8 @@ def reset_password(
     # Consume current token
     token_record.used_at = datetime.utcnow()
 
-    # Invalidate all other pending recovery tokens for this user
-    for other_token in (
-        db.query(models.PasswordResetToken)
-        .filter(
-            models.PasswordResetToken.user_id == user.id,
-            models.PasswordResetToken.id != token_record.id,
-            models.PasswordResetToken.used_at.is_(None),
-        )
-        .all()
-    ):
-        other_token.used_at = datetime.utcnow()
-
-    # Revoke all active sessions for this user
-    active_sessions = (
-        db.query(models.AuthSession)
-        .filter(models.AuthSession.user_id == user.id, models.AuthSession.revoked_at.is_(None))
-        .all()
-    )
-    for session in active_sessions:
-        session.revoked_at = datetime.utcnow()
-        session.revoked_reason = "password_recovery"
+    invalidate_outstanding_tokens(db, user, token_record.id)
+    revoke_sessions(db, user, "password_recovery")
 
     notification_service.notify(
         db,

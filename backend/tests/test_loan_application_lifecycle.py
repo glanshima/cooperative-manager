@@ -254,14 +254,16 @@ def test_concurrent_cancellations_create_only_one_terminal_transition():
     try:
         member, user, loan_type, admin = _fixture(setup, suffix)
         application = _application(setup, member, loan_type)
+        request_headers = [auth_headers(user), auth_headers(user)]
+        setup.commit()
         barrier = Barrier(2)
 
-        def cancel(_):
+        def cancel(index):
             with TestClient(app) as test_client:
                 barrier.wait()
                 return test_client.post(
                     f"/api/loan-applications/{application.id}/cancel",
-                    headers=auth_headers(user),
+                    headers=request_headers[index],
                 )
 
         with ThreadPoolExecutor(max_workers=2) as pool:

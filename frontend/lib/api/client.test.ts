@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { createOffice, listAuditEvents, listOffices, revokeRole } from "./admin";
-import { ApiError, apiFetch, setToken } from "./client";
+import { AUTH_EXPIRED_EVENT, ApiError, apiFetch, setToken } from "./client";
 
 function response(body: unknown, status = 200): Response {
   return {
@@ -115,5 +115,44 @@ describe("apiFetch", () => {
 
     await expect(revokeRole("user-1", "assignment-1")).resolves.toBeUndefined();
     expect(json).not.toHaveBeenCalled();
+  });
+
+  it("announces a rejected credentials check so every tab can sign out", async () => {
+    setToken("token-123");
+    const expired = vi.fn();
+    window.addEventListener(AUTH_EXPIRED_EVENT, expired);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(response({ detail: "Could not validate credentials" }, 401))
+    );
+
+    try {
+      await expect(apiFetch("/api/auth/me")).rejects.toMatchObject({ status: 401 });
+      expect(expired).toHaveBeenCalledTimes(1);
+      expect((expired.mock.calls[0] as [Event])[0]).toMatchObject({
+        detail: { token: "token-123" },
+      });
+    } finally {
+      window.removeEventListener(AUTH_EXPIRED_EVENT, expired);
+    }
+  });
+
+  it("does not sign out every tab for an incorrect current password", async () => {
+    setToken("token-123");
+    const expired = vi.fn();
+    window.addEventListener(AUTH_EXPIRED_EVENT, expired);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(response({ detail: "Current password is incorrect" }, 401))
+    );
+
+    try {
+      await expect(apiFetch("/api/auth/change-password", { method: "POST" })).rejects.toThrow(
+        "Current password is incorrect"
+      );
+      expect(expired).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener(AUTH_EXPIRED_EVENT, expired);
+    }
   });
 });

@@ -44,7 +44,6 @@ def record_successful_login(db: Session, user: models.User) -> None:
     user.failed_login_count = 0
     user.locked_until = None
     user.last_login_at = datetime.utcnow()
-    db.commit()
 
 
 def set_account_status(

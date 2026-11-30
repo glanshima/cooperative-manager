@@ -13,10 +13,12 @@ import {
   updateMember,
   deleteMember,
   createMemberLogin,
+  resetMemberPassword,
   updateMemberLoginStatus,
   withdrawMember,
   getSettings,
 } from "@/lib/api";
+import type { MemberCredentialDelivery } from "@/lib/api";
 import {
   ContributionChangeRequest,
   listContributionChangeRequests,
@@ -98,6 +100,12 @@ export function useMembersPage(
   const [confirmation, setConfirmation] = useState<PendingConfirmation | null>(null);
   const [confirmationBusy, setConfirmationBusy] = useState(false);
   const [confirmationError, setConfirmationError] = useState<string | null>(null);
+
+  const [credentialBusy, setCredentialBusy] = useState(false);
+  const [credentialDelivery, setCredentialDelivery] = useState<{
+    member: Member;
+    delivery: MemberCredentialDelivery;
+  } | null>(null);
 
   const [form, setForm] = useState<MemberInput>(EMPTY_FORM);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -471,19 +479,45 @@ export function useMembersPage(
   }
 
   async function handleCreateLogin(member: Member) {
-    const temp = prompt(
-      `Set a temporary password for ${member.name} (PSN ${member.psn}). They'll be forced to change it on first login.`
-    );
-    if (!temp) return;
+    if (credentialBusy) return;
     setError(null);
     setSuccess(null);
+    setCredentialBusy(true);
     try {
-      await createMemberLogin(member.id, temp);
-      setSuccess(`Login created for ${member.name}. Share the PSN and temporary password with them.`);
+      const delivery = await createMemberLogin(member.id);
+      setDetailsId(null);
+      setCredentialDelivery({ member, delivery });
+      setSuccess(delivery.message);
       await refresh();
     } catch (e: any) {
       setError(describeError(e));
+    } finally {
+      setCredentialBusy(false);
     }
+  }
+
+  function handleResetPassword(member: Member) {
+    askConfirmation({
+      title: "Reset member password?",
+      message:
+        `${member.name}'s existing password, active sessions, and unused setup or recovery links will stop working. ` +
+        "A new single-use credential will be issued.",
+      confirmLabel: "Issue replacement",
+      run: async () => {
+        setSuccess(null);
+        try {
+          const delivery = await resetMemberPassword(member.id);
+          setDetailsId(null);
+          setCredentialDelivery({ member, delivery });
+          setSuccess(delivery.message);
+          await refresh();
+          return true;
+        } catch (e: any) {
+          setConfirmationError(describeError(e));
+          return false;
+        }
+      },
+    });
   }
 
   // These call the same authoritative backend endpoint that deactivates
@@ -679,6 +713,7 @@ export function useMembersPage(
       onEdit: startEdit,
       onDelete: handleDelete,
       onCreateLogin: handleCreateLogin,
+      onResetPassword: handleResetPassword,
       onDeactivateLogin: handleDeactivateLogin,
       onReactivateLogin: handleReactivateLogin,
       onWithdraw: handleWithdraw,
@@ -695,6 +730,11 @@ export function useMembersPage(
       confirm: runConfirmation,
       cancel: cancelConfirmation,
     },
+    credentials: {
+      current: credentialDelivery,
+      busy: credentialBusy,
+      close: () => setCredentialDelivery(null),
+    },
     contributions: {
       requests: contribRequests,
       loading: contribRequestsLoading,
@@ -709,6 +749,13 @@ export function useMembersPage(
     savings: {
       canView: hasPermission(permissions, "savings.view"),
       canSettle: hasPermission(permissions, "savings.settle"),
+    },
+    // Admin profile-photo management mirrors the backend gate: member.update
+    // to replace/remove, and the COI check (409) stays server-side -- a
+    // conflicted record hides the editor in the details modal.
+    photo: {
+      canManage: hasPermission(permissions, "member.update"),
+      afterChange: () => refresh(),
     },
   };
 }

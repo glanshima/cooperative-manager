@@ -329,13 +329,15 @@ def test_concurrent_direct_fee_requests_create_and_verify_only_one_obligation(mo
         monkeypatch.setattr(loan_fees.cashbook, "post_loan_fee", record_posting)
 
         submit_barrier = Barrier(2)
+        request_headers = [auth_headers(user), auth_headers(user)]
+        setup.commit()
 
-        def submit(reference):
+        def submit(reference, headers):
             with TestClient(app) as test_client:
                 submit_barrier.wait()
                 return test_client.post(
                     f"/api/loans/{loan.id}/fee-payment",
-                    headers=auth_headers(user),
+                    headers=headers,
                     json={
                         "payment_reference": reference,
                         "receipt_image_base64": "aGVsbG8=",
@@ -345,7 +347,11 @@ def test_concurrent_direct_fee_requests_create_and_verify_only_one_obligation(mo
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             submitted = list(
-                pool.map(submit, [f"TRF-RACE-A-{suffix}", f"TRF-RACE-B-{suffix}"])
+                pool.map(
+                    submit,
+                    [f"TRF-RACE-A-{suffix}", f"TRF-RACE-B-{suffix}"],
+                    request_headers,
+                )
             )
 
         assert sorted(response.status_code for response in submitted) == [201, 400]
@@ -360,13 +366,15 @@ def test_concurrent_direct_fee_requests_create_and_verify_only_one_obligation(mo
         )
 
         verify_barrier = Barrier(2)
+        verify_headers = [auth_headers(admin), auth_headers(admin)]
+        setup.commit()
 
-        def verify(_):
+        def verify(index):
             with TestClient(app) as test_client:
                 verify_barrier.wait()
                 return test_client.post(
                     f"/api/loan-fees/{payment_id}/verify",
-                    headers=auth_headers(admin),
+                    headers=verify_headers[index],
                     json={"approved": True},
                 )
 

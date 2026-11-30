@@ -9,7 +9,9 @@ export type DashboardIconName =
   | "plus"
   | "check"
   | "chevron"
-  | "calendar";
+  | "calendar"
+  | "eye"
+  | "eyeOff";
 
 // One inline set so the dashboard draws no icon-font or image requests.
 export default function DashboardIcon({
@@ -123,6 +125,22 @@ export default function DashboardIcon({
           <path d="M16 3v4" />
           <path d="M8 3v4" />
           <path d="M3 11h18" />
+        </svg>
+      );
+    case "eye":
+      return (
+        <svg {...common}>
+          <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      );
+    case "eyeOff":
+      return (
+        <svg {...common}>
+          <path d="m3 3 18 18" />
+          <path d="M10.6 6.2A11.8 11.8 0 0 1 12 6c7 0 10 6 10 6a16 16 0 0 1-2.1 2.8" />
+          <path d="M6.3 6.3A14.8 14.8 0 0 0 2 12s3 6 10 6a10.7 10.7 0 0 0 5.1-1.3" />
+          <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
         </svg>
       );
   }

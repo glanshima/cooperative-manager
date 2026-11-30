@@ -23,6 +23,7 @@ from sqlalchemy import (
 from sqlalchemy import JSON as GenericJSON
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
+from sqlalchemy.ext.hybrid import hybrid_property
 
 from .database import Base
 
@@ -109,6 +110,19 @@ class Member(Base):
     # the admin's own note (e.g. "already repaying 3 active loans").
     loan_restricted = Column(Boolean, nullable=False, default=False)
     restriction_reason = Column(String, nullable=True)
+
+    # Profile picture (workstream H). The Vercel Blob URL is an internal
+    # server-side reference only: it is fetched and deleted by the photo
+    # service, never serialized to clients. Photos reach browsers solely
+    # through the authenticated GET /api/members/{id}/photo proxy.
+    photo_url = Column(String(500), nullable=True)
+
+    @hybrid_property
+    def has_photo(self):
+        """Read-side flag DTOs expose instead of the URL, so every member
+        projection can render photo-vs-monogram without learning where the
+        image is stored."""
+        return bool(self.photo_url)
 
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -613,11 +627,8 @@ class AccountStatus(str, enum.Enum):
     two are kept in sync by the account-lifecycle service functions in
     `account_lifecycle.py` rather than by ad hoc assignment.
 
-    PENDING      -- account created but not yet activated (e.g. a member
-                    login that has never completed its forced first
-                    password reset can be modeled as pending in a later
-                    phase; currently new logins go straight to ACTIVE
-                    with must_change_password=True).
+    PENDING      -- account created but first-login credential setup has
+                    not yet completed; only password setup is reachable.
     ACTIVE       -- normal login/API/financial access, subject to
                     permission checks.
     SUSPENDED    -- temporarily blocked (e.g. under investigation);
@@ -632,12 +643,29 @@ class AccountStatus(str, enum.Enum):
     DEACTIVATED = "deactivated"
 
 
+class PasswordTokenPurpose(str, enum.Enum):
+    RECOVERY = "recovery"
+    FIRST_LOGIN = "first_login"
+
+
+class CredentialDeliveryMethod(str, enum.Enum):
+    EMAIL = "email"
+    TEMPORARY_PASSWORD = "temporary_password"
+
+
+class CredentialDeliveryStatus(str, enum.Enum):
+    PENDING = "pending"
+    SENT = "sent"
+    FAILED = "failed"
+    DISPLAYED = "displayed"
+    EXPIRED = "expired"
+
+
 class User(Base):
     """
     Login credentials, separate from Member/business data. Members log in
     with their PSN as the username; admins use a chosen username/email.
-    An admin creates a member's login with a temporary password and
-    must_change_password=True, forcing a reset on first successful login.
+    Member logins start PENDING until first-login credential setup completes.
 
     User.member_id (Controlled Phase 1 Remediation, Section 1) links a
     User account to the Member record it belongs to, when the person
@@ -909,12 +937,10 @@ class UserRoleAssignment(Base):
 class AuthSession(Base):
     """
     One row per issued access token (identified by its JWT `jti` claim).
-    Access tokens remain short-lived JWTs (unchanged), but tracking the
-    session server-side lets us support real logout and immediate
-    revocation (e.g. an admin force-logs-out a deactivated account)
-    instead of just waiting for natural JWT expiry. get_current_user
-    checks that the session referenced by the token's jti is still
-    un-revoked and unexpired, in addition to decoding the JWT itself.
+    The database session is authoritative for revocation, the immutable
+    eight-hour absolute deadline, and role-based idle expiry. Ordinary API
+    traffic validates these deadlines without extending activity; only an
+    explicit Continue Session action advances last_activity_at.
     """
 
     __tablename__ = "auth_sessions"
@@ -924,6 +950,7 @@ class AuthSession(Base):
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
 
     issued_at = Column(DateTime, default=datetime.utcnow)
+    last_activity_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     expires_at = Column(DateTime, nullable=False)
     ip_address = Column(String, nullable=True)
     user_agent = Column(String, nullable=True)
@@ -934,18 +961,24 @@ class AuthSession(Base):
     user = relationship("User", back_populates="sessions", foreign_keys=[user_id])
 
 
+class AuthRateLimit(Base):
+    __tablename__ = "auth_rate_limits"
+
+    bucket_key = Column(String, primary_key=True)
+    window_started_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    request_count = Column(Integer, nullable=False, default=0)
+
+
 # ---------------------------------------------------------------------------
-# Password Reset Tokens (Self-Service Password Recovery)
+# Password Reset and First-Login Setup Tokens
 # ---------------------------------------------------------------------------
 
 
 class PasswordResetToken(Base):
     """
-    Stores cryptographically hashed, short-lived, single-use password
-    recovery tokens. Raw tokens are generated via secrets.token_urlsafe(32)
-    and sent via email; only their SHA-256 hex digest (token_hash) is stored
-    here. On successful password reset, used_at is populated and all active
-    AuthSession rows for the user are revoked.
+    Stores hashed, short-lived, single-use recovery and first-login setup
+    credentials. Raw tokens and generated passwords are never persisted.
     """
 
     __tablename__ = "password_reset_tokens"
@@ -957,6 +990,32 @@ class PasswordResetToken(Base):
     expires_at = Column(DateTime, nullable=False, index=True)
     used_at = Column(DateTime, nullable=True)
     attempt_count = Column(Integer, nullable=False, default=0)
+    purpose = Column(
+        Enum(PasswordTokenPurpose, values_callable=lambda enum_cls: [e.value for e in enum_cls]),
+        nullable=False,
+        default=PasswordTokenPurpose.RECOVERY,
+    )
+    issued_by_user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    replaced_at = Column(DateTime, nullable=True)
+    replaced_by_token_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("password_reset_tokens.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    delivery_method = Column(
+        Enum(CredentialDeliveryMethod, values_callable=lambda enum_cls: [e.value for e in enum_cls]),
+        nullable=True,
+    )
+    delivery_status = Column(
+        Enum(CredentialDeliveryStatus, values_callable=lambda enum_cls: [e.value for e in enum_cls]),
+        nullable=True,
+    )
+    delivery_attempts = Column(Integer, nullable=False, default=0)
+    delivery_completed_at = Column(DateTime, nullable=True)
+    delivery_message_id = Column(String, nullable=True)
+    delivery_detail = Column(String, nullable=True)
 
     ip_address = Column(String, nullable=True)
     user_agent = Column(String, nullable=True)
