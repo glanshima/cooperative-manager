@@ -22,6 +22,8 @@ from .models import (
     PayrollDeductionLineCategory,
     DeductionWorklistEntryState,
     AccountStatus,
+    CredentialDeliveryMethod,
+    CredentialDeliveryStatus,
     SettlementPayoutStatus,
     SettlementPaymentMethod,
     CashbookAccountKind,
@@ -603,14 +605,39 @@ class LoginResponse(BaseModel):
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: str
+    current_password: Optional[str] = None
     new_password: str
+    setup_token: Optional[str] = None
 
 
 class CreateMemberLoginRequest(BaseModel):
     """Admin-only: provisions a login for an existing member."""
+    model_config = ConfigDict(extra="forbid")
+
     member_id: uuid.UUID
-    temporary_password: str
+
+
+class ResetMemberPasswordRequest(BaseModel):
+    """Admin-only: issues a replacement first-login credential."""
+    model_config = ConfigDict(extra="forbid")
+
+    member_id: uuid.UUID
+
+
+class VerifySetupTokenRequest(BaseModel):
+    token: str
+
+
+class MemberCredentialDeliveryOut(BaseModel):
+    user_id: uuid.UUID
+    member_id: uuid.UUID
+    username: str
+    account_status: AccountStatus
+    delivery_method: CredentialDeliveryMethod
+    delivery_status: CredentialDeliveryStatus
+    expires_at: datetime
+    temporary_password: Optional[str] = None
+    message: str
 
 
 class ForgotPasswordRequest(BaseModel):

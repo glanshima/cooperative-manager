@@ -4,7 +4,7 @@ export type MemberStatus = "financial" | "non_financial";
 
 // Mirrors the backend's AccountStatus enum (models.py) -- present here
 // only for login_account_status below.
-export type LoginAccountStatus = "active" | "deactivated" | "suspended";
+export type LoginAccountStatus = "pending" | "active" | "deactivated" | "suspended";
 
 export interface Member {
   id: string;

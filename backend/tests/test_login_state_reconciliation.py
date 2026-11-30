@@ -131,7 +131,7 @@ def test_create_login_rejected_when_member_login_already_exists(client, db_sessi
 
     res = client.post(
         "/api/auth/create-member-login",
-        json={"member_id": str(member.id), "temporary_password": "AnotherPassw0rd!"},
+        json={"member_id": str(member.id)},
         headers=auth_headers(admin),
     )
     assert res.status_code == 409
@@ -160,7 +160,7 @@ def test_create_login_allowed_when_only_an_admin_account_is_linked(client, db_se
 
     res = client.post(
         "/api/auth/create-member-login",
-        json={"member_id": str(member.id), "temporary_password": "FreshPassw0rd!"},
+        json={"member_id": str(member.id)},
         headers=auth_headers(admin),
     )
     assert res.status_code == 201

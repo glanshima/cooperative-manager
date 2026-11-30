@@ -29,9 +29,11 @@ export default function MemberDetailsModal({
   onEdit,
   onDelete,
   onCreateLogin,
+  onResetPassword,
   onDeactivateLogin,
   onReactivateLogin,
   onWithdraw,
+  credentialBusy = false,
 }: {
   member: Member;
   canViewSavings: boolean;
@@ -40,9 +42,11 @@ export default function MemberDetailsModal({
   onEdit: (member: Member) => void;
   onDelete: (id: string) => void;
   onCreateLogin: (member: Member) => void;
+  onResetPassword: (member: Member) => void;
   onDeactivateLogin: (member: Member) => void;
   onReactivateLogin: (member: Member) => void;
   onWithdraw: (member: Member) => void;
+  credentialBusy?: boolean;
 }) {
   return (
     <Modal
@@ -164,8 +168,26 @@ export default function MemberDetailsModal({
           </li>
           {!member.login_account_status && (
             <li>
-              <button type="button" className="link-button" onClick={() => onCreateLogin(member)}>
-                Create login
+              <button
+                type="button"
+                className="link-button"
+                disabled={credentialBusy}
+                onClick={() => onCreateLogin(member)}
+              >
+                {credentialBusy ? "Creating login…" : "Create login"}
+              </button>
+            </li>
+          )}
+          {(member.login_account_status === "active" ||
+            member.login_account_status === "pending") && (
+            <li>
+              <button
+                type="button"
+                className="link-button"
+                disabled={credentialBusy}
+                onClick={() => onResetPassword(member)}
+              >
+                Reset login password
               </button>
             </li>
           )}

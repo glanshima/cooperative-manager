@@ -3,15 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createMember,
+  createMemberLogin,
   deleteMember,
   getMemberFilterOptions,
   getSettings,
   listMembers,
+  resetMemberPassword,
   updateMember,
   updateMemberLoginStatus,
   withdrawMember,
 } from "@/lib/api";
-import type { Member, MemberListResult, MemberWithdrawal } from "@/lib/api";
+import type { Member, MemberCredentialDelivery, MemberListResult, MemberWithdrawal } from "@/lib/api";
 import {
   approveContributionChangeRequest,
   listContributionChangeRequests,
@@ -32,6 +34,7 @@ vi.mock("@/lib/api", () => ({
   updateMember: vi.fn(),
   deleteMember: vi.fn(),
   createMemberLogin: vi.fn(),
+  resetMemberPassword: vi.fn(),
   updateMemberLoginStatus: vi.fn(),
   withdrawMember: vi.fn(),
   getSettings: vi.fn(),
@@ -49,6 +52,8 @@ const withdrawMock = vi.mocked(withdrawMember);
 const updateMock = vi.mocked(updateMember);
 const createMock = vi.mocked(createMember);
 const deleteMock = vi.mocked(deleteMember);
+const createLoginMock = vi.mocked(createMemberLogin);
+const resetPasswordMock = vi.mocked(resetMemberPassword);
 const loginStatusMock = vi.mocked(updateMemberLoginStatus);
 const contribListMock = vi.mocked(listContributionChangeRequests);
 const contribApproveMock = vi.mocked(approveContributionChangeRequest);
@@ -75,6 +80,18 @@ const activeMember = {
   membership_exit_date: null,
   login_account_status: "active",
 } as unknown as Member;
+
+const temporaryDelivery: MemberCredentialDelivery = {
+  user_id: "user-1",
+  member_id: "member-1",
+  username: "MCT-0001",
+  account_status: "pending",
+  delivery_method: "temporary_password",
+  delivery_status: "displayed",
+  expires_at: "2026-12-01T12:00:00Z",
+  temporary_password: "M1!GeneratedPassword",
+  message: "Temporary password generated. Copy it now.",
+};
 
 const exitedMember = {
   ...activeMember,
@@ -392,6 +409,54 @@ describe("useMembersPage confirmations", () => {
     });
 
     expect(loginStatusMock).toHaveBeenCalledWith("member-1", "deactivated");
+  });
+});
+
+describe("useMembersPage credential delivery", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listMock.mockResolvedValue({
+      items: [activeMember],
+      total: 1,
+      skip: 0,
+      limit: 25,
+    } as MemberListResult);
+    filterMock.mockResolvedValue({ banks: [], departments: [] });
+    contribListMock.mockResolvedValue([]);
+  });
+
+  it("creates a login without asking the officer to invent a password", async () => {
+    const member = { ...activeMember, login_account_status: null } as Member;
+    createLoginMock.mockResolvedValue(temporaryDelivery);
+    const rendered = await renderLoadedHook();
+
+    await act(async () => {
+      await rendered.result.current.table.onCreateLogin(member);
+    });
+
+    expect(createLoginMock).toHaveBeenCalledWith("member-1");
+    expect(rendered.result.current.credentials.current).toEqual({
+      member,
+      delivery: temporaryDelivery,
+    });
+    expect(rendered.result.current.feedback.error).toBeNull();
+  });
+
+  it("confirms replacement before issuing a new credential", async () => {
+    resetPasswordMock.mockResolvedValue(temporaryDelivery);
+    const rendered = await renderLoadedHook();
+
+    act(() => rendered.result.current.table.onResetPassword(activeMember));
+    expect(resetPasswordMock).not.toHaveBeenCalled();
+    expect(rendered.result.current.confirmation.current?.title).toBe("Reset member password?");
+
+    await act(async () => {
+      await rendered.result.current.confirmation.confirm();
+    });
+
+    expect(resetPasswordMock).toHaveBeenCalledWith("member-1");
+    expect(rendered.result.current.confirmation.current).toBeNull();
+    expect(rendered.result.current.credentials.current?.delivery).toEqual(temporaryDelivery);
   });
 });
 

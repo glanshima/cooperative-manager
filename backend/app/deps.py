@@ -15,55 +15,87 @@ from .permissions_catalogue import PERMISSION_CODES
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 
 
-def get_current_user(
-    request: Request,
-    token: str = Depends(oauth2_scheme),
-    db: Session = Depends(get_db),
-) -> models.User:
-    credentials_error = HTTPException(
+PASSWORD_SETUP_PATHS = {
+    "/api/auth/me",
+    "/api/auth/logout",
+    "/api/auth/change-password",
+}
+
+
+def _credentials_error() -> HTTPException:
+    return HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
 
-    if not token:
-        raise credentials_error
 
+def _authenticate_request(
+    request: Request,
+    token: str,
+    db: Session,
+) -> models.User:
     payload = decode_access_token(token)
     if not payload:
-        raise credentials_error
+        raise _credentials_error()
 
     user_id = payload.get("sub")
     jti = payload.get("jti")
     if not user_id:
-        raise credentials_error
+        raise _credentials_error()
 
     user = db.query(models.User).filter(models.User.id == uuid.UUID(user_id)).first()
     if not user:
-        raise credentials_error
+        raise _credentials_error()
+    if user.role == models.UserRole.MEMBER and not jti:
+        raise _credentials_error()
 
-    # Session-level revocation check (Section 6-7): a token whose session
-    # has been explicitly logged out/revoked is rejected even though the
-    # JWT signature itself is still valid and unexpired. Tokens issued
-    # before this Phase 1 change carry no jti and have no session row --
-    # they're honored until they naturally expire (bounded by
-    # ACCESS_TOKEN_EXPIRE_MINUTES) rather than force-logging out every
-    # already-logged-in user the moment this deploys.
     if jti:
         session = db.query(models.AuthSession).filter(models.AuthSession.jti == jti).first()
         if session is not None and session.revoked_at is not None:
-            raise credentials_error
+            raise _credentials_error()
 
-    # Account-status is the authoritative lifecycle check (Section 7): a
-    # deactivated or suspended account loses access on its very next
-    # request, independent of the still-valid JWT. is_active is checked
-    # too only for defense-in-depth against any code path that still
-    # writes it directly instead of going through account_lifecycle.py.
-    if not user.is_active or user.account_status != models.AccountStatus.ACTIVE:
-        raise credentials_error
+    path = request.url.path.rstrip("/")
+    if user.account_status == models.AccountStatus.PENDING:
+        if path not in PASSWORD_SETUP_PATHS:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You must finish setting up your login before continuing.",
+            )
+    elif not user.is_active or user.account_status != models.AccountStatus.ACTIVE:
+        raise _credentials_error()
+
+    if user.must_change_password and path not in PASSWORD_SETUP_PATHS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You must change your password before continuing.",
+        )
 
     request.state.current_user = user
     return user
+
+
+def get_current_user(
+    request: Request,
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+) -> models.User:
+    if not token:
+        raise _credentials_error()
+    return _authenticate_request(request, token, db)
+
+
+def get_optional_current_user(
+    request: Request,
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+) -> models.User | None:
+    if not token:
+        return None
+    try:
+        return _authenticate_request(request, token, db)
+    except HTTPException:
+        return None
 
 
 def require_admin(current_user: models.User = Depends(get_current_user)) -> models.User:
