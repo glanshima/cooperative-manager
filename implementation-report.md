@@ -1315,3 +1315,31 @@ Gate 1–4 re-run for the uncommitted remediation slices (D, H, I) before commit
 - **Diff review:** 46 changed files across D/H/I match the approved scope; no secrets staged; `frontend/tsconfig.tsbuildinfo` deliberately excluded.
 
 **Result:** `637031c` (D), `3c5b9da` (H), `4ee1811` (I + sections 37–39) committed on `feature/mact-controlled-remediation-a-i`, branch pushed; merged into `main` as `54c9d36 Merge controlled remediation D, H, I into main` and pushed (`224d5b4..54c9d36`). The three required handover reports (`MACT_Controlled_Remediation_Implementation_Report.md`, `MACT_Controlled_Remediation_Test_Report.md`, `MACT_Controlled_Remediation_Changed_Files.md`) were written per the mandate's §17 and pushed as `99ac357`; the per-workstream targeted suites were re-run green on the merged tree the same day. Owner-side actions unchanged: the F production session-timeout migration is applied personally by the owner, and the C/H production migrations plus the Vercel deployment of `main` follow the owner's go-ahead.
+
+## 41. Member dashboard streamlining — phases 1 and 2 (2026-12-01)
+
+Implementation of the approved plan in `MACT_Member_Dashboard_Streamlining_Implementation_Plan.md`: the single scrolling dashboard page becomes a concise Home overview with dedicated Savings, Loans and Profile routes. Presentation and routing only — no backend, API, schema or settings changes. Dividends were omitted per the resolved decision (no member-scoped dividend read exists; every dividends endpoint requires `dividend.view`); the statements tile is deferred as its own follow-up.
+
+### 41.1 Behaviour
+
+- **Routes (phase 1).** Four member pages share one shell: `/dashboard` (Home), `/dashboard/savings`, `/dashboard/loans`, `/dashboard/profile`. The sidebar and mobile bottom nav are route-aware — exactly one item is active per route (`aria-current="page"`, Home matches exactly so sub-routes never double-highlight). Each page mounts `useDashboardPage` with the member's own data; direct links deep-load any page.
+- **Home (phase 2).** In order: greeting hero and date chip; a compact membership status strip (shield icon, "Financial member"/"Non-financial member"/"Membership ended", member-since line, "Loans restricted" chip when flagged); the balance-visibility bar; two stat cards (Total savings, Outstanding loan — the deduction card moved into My finances); a Quick actions tile row (Apply for a loan, Make a repayment → `/dashboard/loans`; Savings request → `/dashboard/savings`; loan tiles hidden when the loans module is off); Recent activity capped at five entries with a "View all" link to the loans page; and a My finances panel — My savings and My loans as linked rows, My deductions as a non-linked row showing amount, month and status chip, or "Deductions are disabled" when the module is off. The full contribution table, applications/loans lists, photo card, notifications and preferences live on their route pages, not on Home.
+- Unchanged: the shell header still places the notification bell immediately beside the profile avatar on every page; disabled modules still announce themselves instead of rendering zeros; null server reads still render "Unavailable", never 0.
+
+### 41.2 Code
+
+- `MemberShell`: route-aware nav (`Link` + `usePathname`), `SECTIONS` = Home/Savings/Loans/Profile; new `.bottomLinkActive` style.
+- New views `SavingsView`, `LoansView`, `ProfileView` (thin composition of the existing cards) with pages `app/dashboard/{savings,loans,profile}/page.tsx` (each `requireRole("member")`).
+- New components: `MembershipStatusStrip`, `QuickActions` (replaces and deletes `QuickLinks`), `MyFinances`; shared status derivation extracted to `membershipStatus.ts`, consumed by both `MembershipCard` and the strip. `SummaryCards` reduced to two cards with route links; `RecentActivity` gained an optional `moreHref`; `DashboardView` rewritten to the compact composition.
+- `icons.tsx` gained `profile`, `shield`, `document`, `refresh`, `handshake`, `chart`; `dashboard.module.css` gained the status strip, action grid and finance-row styles (existing tokens, 200 ms hover transitions, hover-only accents).
+
+### 41.3 Verification
+
+- **TypeScript:** `npx tsc --noEmit` clean after the phase-2 rewrite.
+- **Tests:** dashboard folder — 9 files / 62 tests passed (`--no-file-parallelism`, the machine's known parallel-jsdom flake rule). `DashboardView` suite reworked for the new layout: 9/9 (header, quick-action link targets, disabled-module wording, per-category masking across the stat cards and My finances rows).
+- **Build (phase 1):** `npm run build` — 28 routes including the three new pages.
+- **Browser (localhost:3000, MCT-0001, sandbox backend):** all four routes verified — nav active state correct per route, page sections render, all `/me*` requests 200. On the rebuilt Home: status strip ("Financial member · Member since October 2026"), both stat cards, three quick-action tiles with the right hrefs, five activity entries plus "View all", and the three My finances rows rendered; the header DOM order confirmed `NotificationBell` immediately followed by `MemberAvatar` (the avatar is decorative/`aria-hidden`, hence absent from the accessibility tree).
+
+### 41.4 Status
+
+Working-tree changes on `main` (tasks #261–266) passed the full frontend test suite, type checking and production build on 2026-12-14. The owner approved committing and pushing these changes; Phase 3 of the plan (mobile refinements and report polish) remains unstarted and is outside this commit.

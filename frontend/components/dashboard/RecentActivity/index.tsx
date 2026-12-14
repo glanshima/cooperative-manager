@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { formatMoney } from "@/components/deductions/labels";
 
 import type { DashboardActivityItem } from "../hooks/useDashboardPage";
@@ -45,12 +47,23 @@ const AMOUNT_SIGN: Record<DashboardActivityItem["direction"], string> = {
   requested: "",
 };
 
-export default function RecentActivity({ items }: { items: DashboardActivityItem[] }) {
+export default function RecentActivity({
+  items,
+  moreHref,
+}: {
+  items: DashboardActivityItem[];
+  moreHref?: string;
+}) {
   return (
     <section id="activity" className={`${styles.panel} ${styles.anchor}`}>
       <div className={styles.panelHead}>
         <h2 className={styles.panelTitle}>Recent activity</h2>
         <p className={styles.panelNote}>Latest loan records</p>
+        {moreHref && (
+          <Link className={styles.panelLink} href={moreHref}>
+            View all
+          </Link>
+        )}
       </div>
 
       {items.length === 0 ? (

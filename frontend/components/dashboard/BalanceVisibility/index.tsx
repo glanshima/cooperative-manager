@@ -98,34 +98,31 @@ export function moneyText(visible: boolean, amount: string | number) {
   return maskedText(visible, `₦${formatMoney(amount)}`);
 }
 
-const CONTROLS: { category: BalanceCategory; label: string }[] = [
-  { category: "savings", label: "Savings" },
-  { category: "loans", label: "Loans" },
-  { category: "deductions", label: "Deductions" },
-];
-
-export function BalanceVisibilityControls() {
+/** Per-figure eye: toggles its category for every surface at once (one
+ *  balance is never visible on one card and masked on another), but lives in
+ *  the card it controls. */
+export function VisibilityEye({
+  category,
+  label,
+  corner,
+}: {
+  category: BalanceCategory;
+  label: string;
+  // Absolute top-right for cards and panels; inline for flex rows.
+  corner?: boolean;
+}) {
   const { visible, toggle } = useBalanceVisibility();
+  const shown = visible[category];
 
   return (
-    <div className={styles.visibilityBar} role="group" aria-label="Balance visibility">
-      <span className={styles.visibilityCaption}>Show balances</span>
-      {CONTROLS.map(({ category, label }) => {
-        const shown = visible[category];
-        return (
-          <button
-            key={category}
-            type="button"
-            className={styles.visibilityToggle}
-            aria-pressed={shown}
-            aria-label={`${label} balances`}
-            onClick={() => toggle(category)}
-          >
-            <DashboardIcon name={shown ? "eye" : "eyeOff"} size={16} />
-            {label}
-          </button>
-        );
-      })}
-    </div>
+    <button
+      type="button"
+      className={`${styles.balanceEye} ${corner ? styles.balanceEyeCorner : ""}`}
+      aria-pressed={shown}
+      aria-label={`${shown ? "Hide" : "Show"} ${label} balance`}
+      onClick={() => toggle(category)}
+    >
+      <DashboardIcon name={shown ? "eye" : "eyeOff"} size={16} />
+    </button>
   );
 }

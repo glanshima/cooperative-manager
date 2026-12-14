@@ -1,4 +1,5 @@
 import { PLATFORM_NAME } from "@/lib/branding";
+import SeasonalKMark from "@/components/branding/SeasonalKMark";
 
 import styles from "./PlatformAttribution.module.css";
 
@@ -16,7 +17,7 @@ export default function PlatformAttribution({
       className={`${styles.attribution} ${tone === "inverse" ? styles.inverse : ""}`}
     >
       <span>Powered by</span>
-      <img src="/brand/koperra-symbol.svg" alt="" className={styles.symbol} />
+      <SeasonalKMark className={styles.symbol} />
       <span className={styles.name}>{PLATFORM_NAME}</span>
     </p>
   );

@@ -2,17 +2,10 @@
 
 import type { Member } from "@/lib/api";
 
-import { moneyText, useBalanceVisibility } from "../BalanceVisibility";
+import { moneyText, useBalanceVisibility, VisibilityEye } from "../BalanceVisibility";
+import { membershipStatus } from "../membershipStatus";
 import DashboardIcon from "../icons";
 import styles from "../dashboard.module.css";
-
-function monthYear(value: string | null | undefined) {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? null
-    : date.toLocaleDateString(undefined, { month: "long", year: "numeric" });
-}
 
 function maskedAccount(number: string | null | undefined) {
   const digits = number?.replace(/\s+/g, "") ?? "";
@@ -21,16 +14,7 @@ function maskedAccount(number: string | null | undefined) {
 
 export default function MembershipCard({ member }: { member: Member }) {
   const { visible } = useBalanceVisibility();
-  const exited = Boolean(member.membership_exit_date);
-  const financial = member.status === "financial";
-  const label = exited
-    ? "Membership ended"
-    : financial
-    ? "Financial member"
-    : "Non-financial member";
-  const since = exited
-    ? `Exited ${monthYear(member.membership_exit_date) ?? ""}`.trim()
-    : `Member since ${monthYear(member.created_at) ?? "—"}`;
+  const { exited, financial, label, since } = membershipStatus(member);
 
   const bank = member.bank_name
     ? [member.bank_name, maskedAccount(member.account_number)].filter(Boolean).join(" · ")
@@ -40,6 +24,7 @@ export default function MembershipCard({ member }: { member: Member }) {
     <section className={styles.panel}>
       <div className={styles.panelHead}>
         <h2 className={styles.panelTitle}>Your membership</h2>
+        <VisibilityEye category="savings" label="savings" />
       </div>
 
       <div className={styles.statusRow}>

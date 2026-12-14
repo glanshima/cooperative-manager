@@ -22,7 +22,9 @@ export const metadata: Metadata = {
     // Resolved per request so the tab follows the logo uploaded in Settings;
     // the route falls back to the static Koperra icon.
     icon: [{ url: "/api/favicon" }],
-    apple: "/icons/koperra-app-icon-1024.png",
+    // Resolve the icon per request so new installs receive the seasonal K
+    // while an uploaded cooperative logo continues to take precedence.
+    apple: [{ url: "/api/apple-icon" }],
   },
 };
 

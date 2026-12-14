@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
 import CooperativeBrand from "@/components/branding/CooperativeBrand";
@@ -15,16 +17,16 @@ import type { DashboardIconName } from "../icons";
 import styles from "../dashboard.module.css";
 
 const SECTIONS: Array<{ href: string; label: string; icon: DashboardIconName }> = [
-  { href: "#overview", label: "Overview", icon: "overview" },
-  { href: "#savings", label: "Savings", icon: "contribution" },
-  { href: "#loans", label: "Loans", icon: "loans" },
-  { href: "#activity", label: "Activity", icon: "activity" },
-  { href: "#notifications", label: "Notifications", icon: "notifications" },
+  { href: "/dashboard", label: "Home", icon: "overview" },
+  { href: "/dashboard/savings", label: "Savings", icon: "savings" },
+  { href: "/dashboard/loans", label: "Loans", icon: "loans" },
+  { href: "/dashboard/profile", label: "Profile", icon: "profile" },
 ];
 
-// The dashboard is one page, so the rail is a set of in-page section links;
-// Overview stays marked as the current view.
-const IN_PAGE = SECTIONS.slice(0, 4);
+function isActivePath(pathname: string, href: string) {
+  // /dashboard must not light up for its own child routes.
+  return href === "/dashboard" ? pathname === href : pathname.startsWith(href);
+}
 
 export default function MemberShell({
   member,
@@ -40,6 +42,7 @@ export default function MemberShell({
   // The brand lives in the sidebar on wide screens and in the top bar on
   // phones, never both, so the cooperative's name is announced once.
   const compact = useMediaQuery("(max-width: 899px)");
+  const pathname = usePathname();
   const identity = member?.name ?? userDisplayName(user);
   const psn = member?.psn?.replace(/^MCT-/, "");
 
@@ -54,20 +57,23 @@ export default function MemberShell({
         <p className={styles.tagline}>Member portal</p>
         <nav className={styles.nav} aria-label="Dashboard sections">
           <ul className={styles.navList}>
-            {SECTIONS.map((section, index) => (
-              <li key={section.href}>
-                <a
-                  href={section.href}
-                  className={`${styles.navLink} ${index === 0 ? styles.navLinkActive : ""}`}
-                  aria-current={index === 0 ? "page" : undefined}
-                >
-                  <span className={styles.navIcon}>
-                    <DashboardIcon name={section.icon} />
-                  </span>
-                  {section.label}
-                </a>
-              </li>
-            ))}
+            {SECTIONS.map((section) => {
+              const active = isActivePath(pathname, section.href);
+              return (
+                <li key={section.href}>
+                  <Link
+                    href={section.href}
+                    className={`${styles.navLink} ${active ? styles.navLinkActive : ""}`}
+                    aria-current={active ? "page" : undefined}
+                  >
+                    <span className={styles.navIcon}>
+                      <DashboardIcon name={section.icon} />
+                    </span>
+                    {section.label}
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </nav>
       </aside>
@@ -100,12 +106,20 @@ export default function MemberShell({
         {children}
 
         <nav className={styles.bottomNav} aria-label="Dashboard shortcuts">
-          {IN_PAGE.map((section) => (
-            <a key={section.href} href={section.href} className={styles.bottomLink}>
-              <DashboardIcon name={section.icon} size={20} />
-              {section.label}
-            </a>
-          ))}
+          {SECTIONS.map((section) => {
+            const active = isActivePath(pathname, section.href);
+            return (
+              <Link
+                key={section.href}
+                href={section.href}
+                className={`${styles.bottomLink} ${active ? styles.bottomLinkActive : ""}`}
+                aria-current={active ? "page" : undefined}
+              >
+                <DashboardIcon name={section.icon} size={20} />
+                {section.label}
+              </Link>
+            );
+          })}
         </nav>
       </div>
     </div>
