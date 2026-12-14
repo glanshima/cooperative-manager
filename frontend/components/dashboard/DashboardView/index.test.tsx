@@ -1,8 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DashboardPageModel } from "../hooks/useDashboardPage";
+import { BALANCE_MASK } from "../BalanceVisibility";
 import DashboardView from ".";
 
 // The contribution card fetches its own data; this suite is about the header.
@@ -11,6 +13,18 @@ vi.mock("../ContributionCard", () => ({ default: () => null }));
 vi.mock("../NotificationPreferences", () => ({ default: () => null }));
 // The bell polls its own endpoint and has its own suite.
 vi.mock("@/components/notifications/NotificationBell", () => ({ default: () => null }));
+
+// The shell marks the nav item for the current route; jsdom mounts no router.
+const { pathnameMock } = vi.hoisted(() => ({ pathnameMock: vi.fn(() => "/dashboard") }));
+vi.mock("next/navigation", () => ({
+  usePathname: pathnameMock,
+  useRouter: () => ({ push: vi.fn() }),
+}));
+vi.mock("next/link", () => ({
+  default: ({ href, children }: { href: string; children: ReactNode }) => (
+    <a href={href}>{children}</a>
+  ),
+}));
 
 // The shell asks the media query which chrome to show, so jsdom needs
 // matchMedia. Desktop is the default.
@@ -93,25 +107,28 @@ describe("DashboardView header", () => {
   });
 });
 
-describe("DashboardView loan application entry points", () => {
-  it("uses the same explicit opener from Quick Actions and the Loans section", async () => {
-    const user = userEvent.setup();
-    const open = vi.fn();
-    render(
-      <DashboardView
-        model={makeModel({
-          loansEnabled: true,
-          applications: { items: [] },
-          loans: { items: [] },
-          apply: { showForm: false, open, close: vi.fn() },
-        })}
-      />
+describe("DashboardView quick actions", () => {
+  it("links the loan actions to the loans page", () => {
+    render(<DashboardView model={makeModel({ loansEnabled: true })} />);
+
+    expect(screen.getByRole("link", { name: /Apply for a loan/ })).toHaveAttribute(
+      "href",
+      "/dashboard/loans"
     );
+    expect(screen.getByRole("link", { name: /Make a repayment/ })).toHaveAttribute(
+      "href",
+      "/dashboard/loans"
+    );
+    expect(screen.getByRole("link", { name: /Savings request/ })).toHaveAttribute(
+      "href",
+      "/dashboard/savings"
+    );
+  });
 
-    await user.click(screen.getByRole("link", { name: "Apply for a loan" }));
-    await user.click(screen.getByRole("button", { name: "Apply for a loan" }));
+  it("hides the loan actions when the loans module is off", () => {
+    render(<DashboardView model={makeModel()} />);
 
-    expect(open).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("link", { name: /Apply for a loan/ })).not.toBeInTheDocument();
   });
 });
 
@@ -200,59 +217,48 @@ describe("DashboardView balance visibility", () => {
     );
   }
 
-  it("hides every savings figure and the derived comparison when savings are hidden", async () => {
+  const hide = (label: string) =>
+    screen.getAllByRole("button", { name: `Hide ${label} balance` })[0];
+  const show = (label: string) =>
+    screen.getAllByRole("button", { name: `Show ${label} balance` })[0];
+
+  it("hides every savings figure when savings are hidden", async () => {
     const user = userEvent.setup();
     renderRich();
 
     expect(screen.getAllByText("₦16,000.00").length).toBeGreaterThan(0);
-    expect(screen.getByText("Savings cover your loan balance")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Savings balances" }));
+    await user.click(hide("savings"));
 
     // No digit of the savings balance survives anywhere in the DOM.
     expect(screen.queryByText(/16,000/)).not.toBeInTheDocument();
-    // The membership card row and the overview row both mask.
-    const membershipRow = screen.getByText("Monthly savings").closest("div");
-    expect(membershipRow?.querySelector("dd")).toHaveTextContent("••••••");
-    const overview = screen
-      .getByRole("heading", { name: "Account overview" })
-      .closest("section");
-    expect(overview?.textContent).toContain("••••••");
-    expect(overview?.querySelector("[style*='width']")).toBeNull();
-    expect(screen.queryByText("Savings cover your loan balance")).not.toBeInTheDocument();
-    // The "to savings" breakdown on the deduction card disappears too.
-    expect(screen.queryByText(/to savings/)).not.toBeInTheDocument();
+    // The stat card and the My finances row both mask.
+    expect(screen.getAllByText(BALANCE_MASK).length).toBeGreaterThanOrEqual(2);
 
     // Loans and deductions keep their figures.
     expect(screen.getAllByText("₦2,700.00").length).toBeGreaterThan(0);
     expect(screen.getAllByText("₦5,000.00").length).toBeGreaterThan(0);
   });
 
-  it("restores every figure when the toggle is pressed again", async () => {
+  it("restores every figure when the eye is pressed again", async () => {
     const user = userEvent.setup();
     renderRich();
-    const toggle = screen.getByRole("button", { name: "Savings balances" });
 
-    await user.click(toggle);
-    await user.click(toggle);
+    await user.click(hide("savings"));
+    await user.click(show("savings"));
 
     expect(screen.getAllByText("₦16,000.00").length).toBeGreaterThan(0);
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(hide("savings")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("hides loan figures without touching savings or deductions", async () => {
     const user = userEvent.setup();
     renderRich();
 
-    await user.click(screen.getByRole("button", { name: "Loans balances" }));
+    await user.click(hide("loans"));
 
     expect(screen.queryByText(/2,700/)).not.toBeInTheDocument();
     expect(screen.getAllByText("₦16,000.00").length).toBeGreaterThan(0);
-    expect(screen.getByText(/₦5,000.00 to savings/)).toBeInTheDocument();
-    // The comparison bars need both sides, so they go when loans go.
-    const overview = screen
-      .getByRole("heading", { name: "Account overview" })
-      .closest("section");
-    expect(overview?.querySelector("[style*='width']")).toBeNull();
+    expect(screen.getAllByText("₦5,000.00").length).toBeGreaterThan(0);
   });
 });

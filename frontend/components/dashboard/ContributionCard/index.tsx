@@ -5,7 +5,7 @@ import type { FormEvent } from "react";
 import Modal from "@/components/ui/Modal";
 import StatusMessage from "@/components/ui/StatusMessage";
 import { getSettings, type Member } from "@/lib/api";
-import { moneyText, useBalanceVisibility } from "../BalanceVisibility";
+import { moneyText, useBalanceVisibility, VisibilityEye } from "../BalanceVisibility";
 import {
   ContributionChangeRequest,
   createContributionChangeRequest,
@@ -123,7 +123,10 @@ export default function ContributionCard({ member }: { member: Member }) {
   if (!isFinancial) {
     return (
       <section style={cardStyle}>
-        <h2 style={{ marginTop: 0 }}>Monthly savings</h2>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <h2 style={{ marginTop: 0 }}>Monthly savings</h2>
+          <VisibilityEye category="savings" label="savings" />
+        </div>
         {savingsSummary}
         <p style={{ color: "#666", marginBottom: 0 }}>
           Non-financial members don&apos;t have a monthly savings amount. Anything you owe is
@@ -135,7 +138,10 @@ export default function ContributionCard({ member }: { member: Member }) {
 
   return (
     <section style={cardStyle}>
-      <h2 style={{ marginTop: 0 }}>Monthly savings</h2>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <h2 style={{ marginTop: 0 }}>Monthly savings</h2>
+        <VisibilityEye category="savings" label="savings" />
+      </div>
       {savingsSummary}
       <div style={{ display: "flex", alignItems: "baseline", gap: 12, marginBottom: 12 }}>
         {amount ? (

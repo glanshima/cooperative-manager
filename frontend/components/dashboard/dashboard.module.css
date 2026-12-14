@@ -185,11 +185,12 @@
 
 @media (min-width: 900px) {
   .statGrid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 .statCard {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -209,11 +210,6 @@
   border-color: #c7ecd2;
 }
 
-.statCardDeductions {
-  background: #f3eefe;
-  border-color: #ded1fa;
-}
-
 .statIcon {
   flex: 0 0 auto;
   display: grid;
@@ -227,10 +223,6 @@
 
 .statCardLoans .statIcon {
   color: var(--success);
-}
-
-.statCardDeductions .statIcon {
-  color: #6d4bc4;
 }
 
 .statBody {
@@ -439,6 +431,9 @@
 }
 
 .compareValue {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -730,53 +725,171 @@
     background: var(--primary-soft);
     color: var(--primary);
   }
+
+  .bottomLinkActive {
+    color: var(--primary);
+    font-weight: 600;
+  }
 }
 
-/* Balance visibility: pill toggles sized for touch, pressed = visible. */
-.visibilityBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 2px 0 16px;
-}
-
-.visibilityCaption {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+/* Per-figure visibility eye: 44px touch target, accent only on hover. */
+.balanceEye {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
   color: var(--text-muted);
-  margin-right: 2px;
-}
-
-.visibilityToggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 500;
   cursor: pointer;
-  transition: background-color 300ms ease, color 300ms ease, border-color 300ms ease;
+  transition: background-color 200ms ease, color 200ms ease;
 }
 
-.visibilityToggle:hover {
-  border-color: var(--primary);
+.balanceEye:hover {
+  background: var(--primary-soft);
   color: var(--primary);
 }
 
-.visibilityToggle:focus-visible {
+.balanceEye:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
-.visibilityToggle[aria-pressed="true"] {
+.balanceEye[aria-pressed="false"] {
+  color: var(--text-subtle);
+}
+
+/* Absolute top-right variant for cards; the card itself sits relative. */
+.balanceEyeCorner {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.statusStrip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.statusStripText {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.actionGrid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+}
+
+.actionTile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-muted);
+  color: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 200ms ease, border-color 200ms ease;
+}
+
+.actionTile:hover {
   background: var(--primary-soft);
-  border-color: var(--primary);
+  border-color: #cfe4fb;
+}
+
+.actionIcon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #fff;
   color: var(--primary);
+}
+
+.finList {
+  display: grid;
+  gap: 8px;
+}
+
+.finRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-muted);
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 200ms ease, border-color 200ms ease;
+}
+
+.finRowMain {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.finRow:hover {
+  background: var(--primary-soft);
+  border-color: #cfe4fb;
+}
+
+.finIcon {
+  display: flex;
+  flex: 0 0 auto;
+  color: var(--primary);
+}
+
+.finBody {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 1px;
+  min-width: 0;
+}
+
+.finLabel {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.finHint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.finAmount {
+  display: grid;
+  gap: 2px;
+  justify-items: end;
+}
+
+.finValue {
+  font-size: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.finChevron {
+  display: flex;
+  flex: 0 0 auto;
+  color: var(--text-subtle);
 }

@@ -2,7 +2,7 @@
 
 import type { MemberLoanBalance, MemberSavings } from "@/lib/api";
 
-import { moneyText, useBalanceVisibility } from "../BalanceVisibility";
+import { moneyText, useBalanceVisibility, VisibilityEye } from "../BalanceVisibility";
 import styles from "../dashboard.module.css";
 
 function widthOf(value: number, max: number) {
@@ -54,6 +54,7 @@ export default function AccountOverview({
               <span className={styles.compareLabel}>Savings</span>
               <span className={styles.compareValue}>
                 {saved === null ? "Unavailable" : moneyText(visible.savings, saved)}
+                <VisibilityEye category="savings" label="savings" />
               </span>
             </div>
             {comparisonsShown && (
@@ -72,6 +73,7 @@ export default function AccountOverview({
                 <span className={styles.compareLabel}>Outstanding loan</span>
                 <span className={styles.compareValue}>
                   {owed === null ? "Unavailable" : moneyText(visible.loans, owed)}
+                  <VisibilityEye category="loans" label="loans" />
                 </span>
               </div>
               {comparisonsShown && (

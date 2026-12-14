@@ -3,7 +3,7 @@
 import Table from "@/components/ui/Table";
 import type { Loan } from "@/lib/api";
 import type { DashboardPageModel } from "../hooks/useDashboardPage";
-import { maskedText, useBalanceVisibility } from "../BalanceVisibility";
+import { maskedText, useBalanceVisibility, VisibilityEye } from "../BalanceVisibility";
 
 const FEE_STATUS_LABELS: Record<NonNullable<Loan["fee_status"]>, string> = {
   not_required: "—",
@@ -20,7 +20,17 @@ export default function LoansSection({ loans }: { loans: DashboardPageModel["loa
 
   return (
     <section>
-      <h2>My loans</h2>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+        }}
+      >
+        <h2>My loans</h2>
+        <VisibilityEye category="loans" label="loans" />
+      </div>
       {loans.items.length === 0 ? (
         <p>No active or past loans.</p>
       ) : (

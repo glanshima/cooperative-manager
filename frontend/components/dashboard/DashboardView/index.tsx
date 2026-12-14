@@ -2,23 +2,12 @@ import PlatformAttribution from "@/components/branding/PlatformAttribution";
 import StatusMessage from "@/components/ui/StatusMessage";
 import { lastNameFirst } from "@/lib/names";
 import type { DashboardPageModel } from "../hooks/useDashboardPage";
-import AccountOverview from "../AccountOverview";
-import ApplicationsSection from "../ApplicationsSection";
-import ApplyForLoan from "../ApplyForLoan";
-import {
-  BalanceVisibilityControls,
-  BalanceVisibilityProvider,
-} from "../BalanceVisibility";
-import ContributionCard from "../ContributionCard";
-import LoansSection from "../LoansSection";
-import MembershipCard from "../MembershipCard";
+import { BalanceVisibilityProvider } from "../BalanceVisibility";
+import MembershipStatusStrip from "../MembershipStatusStrip";
 import MemberShell from "../MemberShell";
-import NotificationPreferencesCard from "../NotificationPreferences";
-import NotificationsCard from "../NotificationsCard";
-import ProfilePhotoCard from "../ProfilePhotoCard";
-import QuickLinks from "../QuickLinks";
+import MyFinances from "../MyFinances";
+import QuickActions from "../QuickActions";
 import RecentActivity from "../RecentActivity";
-import RestrictionBanner from "../RestrictionBanner";
 import SummaryCards from "../SummaryCards";
 import DashboardIcon from "../icons";
 
@@ -62,69 +51,32 @@ export default function DashboardView({ model }: { model: DashboardPageModel }) 
 
           {member && (
             <>
-              <BalanceVisibilityControls />
+              <MembershipStatusStrip member={member} />
               <SummaryCards
                 savings={summary.savings}
                 loanBalance={summary.loanBalance}
-                deductions={summary.deductions}
                 loansEnabled={model.loansEnabled}
-                deductionsEnabled={model.deductionsEnabled}
               />
+              <QuickActions loansEnabled={model.loansEnabled} />
 
               <div className={styles.split}>
                 <div className={styles.stack}>
-                  <AccountOverview
-                    savings={summary.savings}
-                    loanBalance={summary.loanBalance}
-                    loansEnabled={model.loansEnabled}
+                  <RecentActivity
+                    items={summary.activity.slice(0, 5)}
+                    moreHref="/dashboard/loans"
                   />
-                  <RecentActivity items={summary.activity} />
                 </div>
                 <div className={styles.stack}>
-                  <MembershipCard member={member} />
-                  <ProfilePhotoCard member={member} onUpdated={model.setMember} />
-                  <QuickLinks loansEnabled={model.loansEnabled} onApplyForLoan={model.apply.open} />
-                  <NotificationsCard page={summary.notifications} />
+                  <MyFinances
+                    savings={summary.savings}
+                    loanBalance={summary.loanBalance}
+                    deductions={summary.deductions}
+                    loansEnabled={model.loansEnabled}
+                    deductionsEnabled={model.deductionsEnabled}
+                  />
                 </div>
               </div>
             </>
-          )}
-
-          {member?.loan_restricted && model.loansEnabled && (
-            <RestrictionBanner settings={model.settings} />
-          )}
-
-          <section id="savings" className={`${styles.section} ${styles.anchor}`}>
-            {member ? (
-              <ContributionCard member={member} />
-            ) : (
-              <p className={styles.empty}>Your member record could not be loaded.</p>
-            )}
-          </section>
-
-          <section id="loans" className={`${styles.section} ${styles.anchor}`}>
-            <h2 className={styles.sectionTitle}>Loans</h2>
-            {model.loansEnabled ? (
-              <>
-                <ApplyForLoan apply={model.apply} member={member} />
-                <ApplicationsSection applications={model.applications} />
-                <LoansSection loans={model.loans} />
-              </>
-            ) : (
-              <div className={styles.disabledPanel}>
-                <h2>Loans module disabled</h2>
-                <p>
-                  The Loans module has been disabled by an administrator. Loan applications and
-                  repayments are unavailable until it is re-enabled.
-                </p>
-              </div>
-            )}
-          </section>
-
-          {member && (
-            <section id="preferences" className={`${styles.section} ${styles.anchor}`}>
-              <NotificationPreferencesCard />
-            </section>
           )}
 
           {!member && (
