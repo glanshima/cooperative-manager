@@ -21,13 +21,14 @@ export const DEFAULT_BRANDING: Branding = {
   logo_url: null,
   portal_subtitle: "Member & Administrative Management Portal",
   portal_identifier_label: "PSN",
-  portal_announcement_enabled: false,
-  portal_announcement_title: "",
-  portal_announcement_body: "",
-  support_contact: "",
-  portal_primary_color: "#0876c9",
-  portal_primary_hover_color: "#0665ac",
-  portal_soft_bg_color: "#e6f1fb",
+  portal_announcement_enabled: true,
+  portal_announcement_title: "Member Notice • Remittance Schedule",
+  portal_announcement_body:
+    "Monthly savings deductions are reconciled on the 25th of each month. Contact the secretariat if your PSN or bank details require updating.",
+  support_contact: "secretariat@mactcoop.org",
+  portal_primary_color: "#0033a1",
+  portal_primary_hover_color: "#00257a",
+  portal_soft_bg_color: "#eef4ff",
   portal_soft_border_color: "#c7d9ff",
 };
 

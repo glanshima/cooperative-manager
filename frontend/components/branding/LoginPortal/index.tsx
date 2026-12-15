@@ -49,9 +49,9 @@ export default function LoginPortal({ mode = "login" }: LoginPortalProps) {
   }, [router, sessionLoading, user]);
 
   const portalStyle: PortalStyle = {
-    "--portal-primary": branding.portal_primary_color ?? "#0876c9",
-    "--portal-primary-hover": branding.portal_primary_hover_color ?? "#0665ac",
-    "--portal-soft-bg": branding.portal_soft_bg_color ?? "#e6f1fb",
+    "--portal-primary": branding.portal_primary_color ?? "#0033a1",
+    "--portal-primary-hover": branding.portal_primary_hover_color ?? "#00257a",
+    "--portal-soft-bg": branding.portal_soft_bg_color ?? "#eef4ff",
     "--portal-soft-border": branding.portal_soft_border_color ?? "#c7d9ff",
   };
   const identifierLabel = branding.portal_identifier_label || "PSN";

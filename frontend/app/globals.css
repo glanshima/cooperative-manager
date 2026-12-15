@@ -172,6 +172,12 @@ button:disabled {
   padding-right: 48px;
 }
 
+/* Keep the app's accessible Show/Hide control as the only reveal affordance. */
+.password-field__input::-ms-reveal,
+.password-field__input::-ms-clear {
+  display: none;
+}
+
 .password-field__toggle {
   position: absolute;
   top: 50%;

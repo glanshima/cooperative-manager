@@ -29,13 +29,16 @@ def test_public_branding_returns_defaults_without_auth_and_without_creating_sett
         "logo_url": None,
         "portal_subtitle": "Member & Administrative Management Portal",
         "portal_identifier_label": "PSN",
-        "portal_announcement_enabled": False,
-        "portal_announcement_title": "",
-        "portal_announcement_body": "",
-        "support_contact": "",
-        "portal_primary_color": "#0876c9",
-        "portal_primary_hover_color": "#0665ac",
-        "portal_soft_bg_color": "#e6f1fb",
+        "portal_announcement_enabled": True,
+        "portal_announcement_title": "Member Notice • Remittance Schedule",
+        "portal_announcement_body": (
+            "Monthly savings deductions are reconciled on the 25th of each month. "
+            "Contact the secretariat if your PSN or bank details require updating."
+        ),
+        "support_contact": "secretariat@mactcoop.org",
+        "portal_primary_color": "#0033a1",
+        "portal_primary_hover_color": "#00257a",
+        "portal_soft_bg_color": "#eef4ff",
         "portal_soft_border_color": "#c7d9ff",
     }
     # A signed-out read must not have the side effect of creating a row.
@@ -211,7 +214,11 @@ def test_portal_announcement_requires_title_and_body(client, db_session, seed_pe
     admin = _admin_with_branding_permission(db_session, "portal_announcement_admin")
     response = client.put(
         "/api/settings",
-        json={"portal_announcement_enabled": True},
+        json={
+            "portal_announcement_enabled": True,
+            "portal_announcement_title": "",
+            "portal_announcement_body": "",
+        },
         headers=auth_headers(admin),
     )
 

@@ -20,13 +20,16 @@ class CooperativeBrand:
     logo_url: str | None = None
     portal_subtitle: str = "Member & Administrative Management Portal"
     portal_identifier_label: str = "PSN"
-    portal_announcement_enabled: bool = False
-    portal_announcement_title: str = ""
-    portal_announcement_body: str = ""
-    support_contact: str = ""
-    portal_primary_color: str = "#0876c9"
-    portal_primary_hover_color: str = "#0665ac"
-    portal_soft_bg_color: str = "#e6f1fb"
+    portal_announcement_enabled: bool = True
+    portal_announcement_title: str = "Member Notice • Remittance Schedule"
+    portal_announcement_body: str = (
+        "Monthly savings deductions are reconciled on the 25th of each month. "
+        "Contact the secretariat if your PSN or bank details require updating."
+    )
+    support_contact: str = "secretariat@mactcoop.org"
+    portal_primary_color: str = "#0033a1"
+    portal_primary_hover_color: str = "#00257a"
+    portal_soft_bg_color: str = "#eef4ff"
     portal_soft_border_color: str = "#c7d9ff"
 
 

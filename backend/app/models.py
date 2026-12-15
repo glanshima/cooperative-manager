@@ -1983,13 +1983,22 @@ class Settings(Base):
         String(160), nullable=False, default="Member & Administrative Management Portal"
     )
     portal_identifier_label = Column(String(32), nullable=False, default="PSN")
-    portal_announcement_enabled = Column(Boolean, nullable=False, default=False)
-    portal_announcement_title = Column(String(120), nullable=False, default="")
-    portal_announcement_body = Column(Text, nullable=False, default="")
-    support_contact = Column(String(254), nullable=False, default="")
-    portal_primary_color = Column(String(7), nullable=False, default="#0876c9")
-    portal_primary_hover_color = Column(String(7), nullable=False, default="#0665ac")
-    portal_soft_bg_color = Column(String(7), nullable=False, default="#e6f1fb")
+    portal_announcement_enabled = Column(Boolean, nullable=False, default=True)
+    portal_announcement_title = Column(
+        String(120), nullable=False, default="Member Notice • Remittance Schedule"
+    )
+    portal_announcement_body = Column(
+        Text,
+        nullable=False,
+        default=(
+            "Monthly savings deductions are reconciled on the 25th of each month. "
+            "Contact the secretariat if your PSN or bank details require updating."
+        ),
+    )
+    support_contact = Column(String(254), nullable=False, default="secretariat@mactcoop.org")
+    portal_primary_color = Column(String(7), nullable=False, default="#0033a1")
+    portal_primary_hover_color = Column(String(7), nullable=False, default="#00257a")
+    portal_soft_bg_color = Column(String(7), nullable=False, default="#eef4ff")
     portal_soft_border_color = Column(String(7), nullable=False, default="#c7d9ff")
 
     created_at = Column(DateTime, default=datetime.utcnow)
