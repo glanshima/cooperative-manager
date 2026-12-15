@@ -21,6 +21,10 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock, replace: vi.fn() }),
 }));
 
+vi.mock("@/components/auth/SessionProvider", () => ({
+  useSession: () => ({ user: null, loading: false }),
+}));
+
 vi.mock("@/lib/api", () => ({
   login: vi.fn(),
   // useAuth (via lib/useAuth) also imports from lib/api indirectly but
@@ -47,8 +51,8 @@ function fillAndSubmit() {
   return async () => {
     const user = userEvent.setup();
     render(<LoginPage />);
-    await user.type(screen.getByPlaceholderText(/psn or username/i), "testuser");
-    await user.type(screen.getByPlaceholderText(/password/i), "password123");
+    await user.type(screen.getByRole("textbox", { name: /psn or admin username/i }), "testuser");
+    await user.type(screen.getByLabelText("Password"), "password123");
     await user.click(screen.getByRole("button", { name: /log in/i }));
   };
 }
@@ -56,6 +60,7 @@ function fillAndSubmit() {
 describe("LoginPage redirect behaviour", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.history.replaceState({}, "", "/");
   });
 
   it("redirects to /change-password when must_change_password is true", async () => {
@@ -104,6 +109,22 @@ describe("LoginPage redirect behaviour", () => {
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/dashboard"));
     expect(pushMock).not.toHaveBeenCalledWith("/change-password");
     expect(pushMock).not.toHaveBeenCalledWith("/admin/dashboard");
+  });
+
+  it("honors a same-role internal next path and rejects a cross-role path", async () => {
+    loginMock.mockResolvedValue({
+      access_token: "tok",
+      token_type: "bearer",
+      role: "member",
+      must_change_password: false,
+      session,
+    });
+    window.history.replaceState({}, "", "/login?next=%2Fadmin%2Fusers");
+
+    await fillAndSubmit()();
+
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/dashboard"));
+    window.history.replaceState({}, "", "/");
   });
 
   it("shows an error message and does not redirect when login fails", async () => {

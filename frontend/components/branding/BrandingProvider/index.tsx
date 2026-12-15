@@ -19,6 +19,17 @@ export const DEFAULT_BRANDING: Branding = {
   cooperative_short_name: COOPERATIVE_SHORT_NAME,
   cooperative_monogram: COOPERATIVE_MONOGRAM,
   logo_url: null,
+  portal_subtitle: "Member & Administrative Management Portal",
+  portal_identifier_label: "PSN",
+  portal_announcement_enabled: true,
+  portal_announcement_title: "Member Notice • Remittance Schedule",
+  portal_announcement_body:
+    "Monthly savings deductions are reconciled on the 25th of each month. Contact the secretariat if your PSN or bank details require updating.",
+  support_contact: "secretariat@mactcoop.org",
+  portal_primary_color: "#0033a1",
+  portal_primary_hover_color: "#00257a",
+  portal_soft_bg_color: "#eef4ff",
+  portal_soft_border_color: "#c7d9ff",
 };
 
 interface BrandingContextValue {
@@ -46,7 +57,7 @@ export default function BrandingProvider({ children }: { children: ReactNode }) 
     let cancelled = false;
     getBranding()
       .then((data) => {
-        if (!cancelled) setBrandingState(data);
+        if (!cancelled) setBrandingState({ ...DEFAULT_BRANDING, ...data });
       })
       .catch(() => {
         // Keep the deployment defaults; a branding fetch failure must never

@@ -1343,3 +1343,13 @@ Implementation of the approved plan in `MACT_Member_Dashboard_Streamlining_Imple
 ### 41.4 Status
 
 Working-tree changes on `main` (tasks #261–266) passed the full frontend test suite, type checking and production build on 2026-12-14. The owner approved committing and pushing these changes; Phase 3 of the plan (mobile refinements and report polish) remains unstarted and is outside this commit.
+
+## 42. Split-screen cooperative login portal (2026-12-15)
+
+Replaced the signed-out root page with the redesigned login portal while preserving `/login` as an alias. Desktop uses a 70:30 cooperative identity/login split; at mobile/tablet widths the login panel comes first, with cooperative identity and support content below it. Signed-in users at either entry route are directed to the correct role dashboard, or to `/change-password` when setup is still required. Optional `next` paths are restricted to internal paths in the user's role area.
+
+The cooperative branding settings now include portal subtitle, member identifier label, optional announcement, support email/phone, and primary/hover/notice colors. These are managed through Branding settings and exposed only through the public branding response. Notice display requires both title and body; server validation enforces color syntax, announcement completeness, support contact shape, and minimum contrast for actionable text. Existing login rate limits, generic credential errors, password reveal, and recovery flow remain in use.
+
+Schema changes are in `scripts/manual_migration_2026_12_login_portal_branding.sql`, registered in the migration runner, with a rollback script. Apply the migration before deploying the frontend/backend schema changes. Shared-deployment multi-tenancy and a remember-me session policy remain out of scope.
+
+**Verification:** frontend Vitest — 423 passed (61 files); `npx tsc --noEmit --incremental false` — passed; production build — passed (29 routes); Python compile check — passed; backend cooperative-branding suite on the disposable local Postgres `mact_test` after migrations — 22 passed. Full backend suite and browser/device visual inspection were not run.

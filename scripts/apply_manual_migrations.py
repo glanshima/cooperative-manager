@@ -84,6 +84,7 @@ ORDERED_MIGRATIONS = [
     "manual_migration_2026_11_first_login_credentials.sql",
     "manual_migration_2026_11_session_timeouts.sql",
     "manual_migration_2026_11_profile_photo.sql",
+    "manual_migration_2026_12_login_portal_branding.sql",
 ]
 
 # Postgres SQLSTATEs meaning "this object already exists" -- treated as
@@ -140,6 +141,16 @@ SERVER_DEFAULT_FIXUPS = [
     ("settings", "dividend_rounding", "'two_dp'"),
     ("settings", "dividend_withholding_pct", "0"),
     ("settings", "dividend_payment_method", "'bank'"),
+    ("settings", "portal_subtitle", "'Member & Administrative Management Portal'"),
+    ("settings", "portal_identifier_label", "'PSN'"),
+    ("settings", "portal_announcement_enabled", "true"),
+    ("settings", "portal_announcement_title", "'Member Notice • Remittance Schedule'"),
+    ("settings", "portal_announcement_body", "'Monthly savings deductions are reconciled on the 25th of each month. Contact the secretariat if your PSN or bank details require updating.'"),
+    ("settings", "support_contact", "'secretariat@mactcoop.org'"),
+    ("settings", "portal_primary_color", "'#0033a1'"),
+    ("settings", "portal_primary_hover_color", "'#00257a'"),
+    ("settings", "portal_soft_bg_color", "'#eef4ff'"),
+    ("settings", "portal_soft_border_color", "'#c7d9ff'"),
 ]
 
 

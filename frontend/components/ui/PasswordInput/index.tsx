@@ -1,10 +1,11 @@
 "use client";
 
-import { useId, useState, type CSSProperties, type InputHTMLAttributes } from "react";
+import { useEffect, useId, useState, type CSSProperties, type InputHTMLAttributes } from "react";
 
 type PasswordInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "style"> & {
   label: string;
   containerStyle?: CSSProperties;
+  floating?: boolean;
 };
 
 function EyeIcon() {
@@ -32,37 +33,54 @@ export default function PasswordInput({
   id,
   className,
   containerStyle,
+  floating = false,
   ...inputProps
 }: PasswordInputProps) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
   const [visible, setVisible] = useState(false);
-  const action = visible ? "Hide" : "Show";
+  const hasValue = String(inputProps.value ?? "").length > 0;
+  const isVisible = visible && (!floating || hasValue);
+  const showToggle = !floating || hasValue;
+  const action = isVisible ? "Hide" : "Show";
+
+  useEffect(() => {
+    if (floating && !hasValue) setVisible(false);
+  }, [floating, hasValue]);
 
   return (
-    <div className="password-field" style={containerStyle}>
+    <div
+      className={`password-field${floating ? " password-field--floating" : ""}${floating && inputProps.value ? " password-field--filled" : ""}`}
+      style={containerStyle}
+    >
       <label className="password-field__label" htmlFor={inputId}>
-        {label}
+        {floating ? (
+          <>
+            {label} <span aria-hidden="true" className="password-field__asterisk">*</span>
+          </>
+        ) : label}
       </label>
       <div className="password-field__control">
         <input
           {...inputProps}
           id={inputId}
           className={["password-field__input", className].filter(Boolean).join(" ")}
-          type={visible ? "text" : "password"}
+          type={isVisible ? "text" : "password"}
         />
-        <button
-          type="button"
-          className="password-field__toggle"
-          aria-label={`${action} ${label.toLowerCase()}`}
-          aria-pressed={visible}
-          aria-controls={inputId}
-          title={`${action} ${label.toLowerCase()}`}
-          disabled={inputProps.disabled}
-          onClick={() => setVisible((current) => !current)}
-        >
-          {visible ? <EyeOffIcon /> : <EyeIcon />}
-        </button>
+        {showToggle ? (
+          <button
+            type="button"
+            className="password-field__toggle"
+            aria-label={`${action} ${label.toLowerCase()}`}
+            aria-pressed={isVisible}
+            aria-controls={inputId}
+            title={`${action} ${label.toLowerCase()}`}
+            disabled={inputProps.disabled}
+            onClick={() => setVisible((current) => !current)}
+          >
+            {isVisible ? <EyeOffIcon /> : <EyeIcon />}
+          </button>
+        ) : null}
       </div>
     </div>
   );

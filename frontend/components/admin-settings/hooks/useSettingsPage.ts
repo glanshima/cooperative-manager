@@ -11,7 +11,21 @@ export type SettingsSaveScope = "branding" | "configuration";
 // only the fields of the saved scope keeps a partial-permission account
 // from tripping the other side's check.
 const SCOPE_FIELDS: Record<SettingsSaveScope, Array<keyof Settings>> = {
-  branding: ["cooperative_name", "cooperative_short_name", "cooperative_monogram"],
+  branding: [
+    "cooperative_name",
+    "cooperative_short_name",
+    "cooperative_monogram",
+    "portal_subtitle",
+    "portal_identifier_label",
+    "portal_announcement_enabled",
+    "portal_announcement_title",
+    "portal_announcement_body",
+    "support_contact",
+    "portal_primary_color",
+    "portal_primary_hover_color",
+    "portal_soft_bg_color",
+    "portal_soft_border_color",
+  ],
   configuration: [
     "loan_restriction_behavior",
     "loan_interest_mode",
@@ -89,6 +103,16 @@ export function useSettingsPage(authLoading: boolean, logout: () => void) {
           cooperative_short_name: saved.cooperative_short_name,
           cooperative_monogram: saved.cooperative_monogram,
           logo_url: saved.logo_url,
+          portal_subtitle: saved.portal_subtitle,
+          portal_identifier_label: saved.portal_identifier_label,
+          portal_announcement_enabled: saved.portal_announcement_enabled,
+          portal_announcement_title: saved.portal_announcement_title,
+          portal_announcement_body: saved.portal_announcement_body,
+          support_contact: saved.support_contact,
+          portal_primary_color: saved.portal_primary_color,
+          portal_primary_hover_color: saved.portal_primary_hover_color,
+          portal_soft_bg_color: saved.portal_soft_bg_color,
+          portal_soft_border_color: saved.portal_soft_border_color,
         });
       }
       setSuccess(scope === "branding" ? "Branding saved." : "Settings saved.");
