@@ -11,8 +11,8 @@
 }
 
 .identityPanel {
-  display: grid;
-  align-items: center;
+  display: flex;
+  align-items: stretch;
   padding: clamp(40px, 7vw, 104px);
   background:
     radial-gradient(ellipse at 12% 92%, rgba(121, 226, 26, 0.12), transparent 38%),
@@ -20,12 +20,15 @@
 }
 
 .identityInner {
+  display: flex;
+  flex-direction: column;
   width: min(100%, 760px);
+  flex: 1;
   margin: 0 auto;
 }
 
 .desktopBrand {
-  margin-bottom: clamp(52px, 8vh, 92px);
+  margin-bottom: clamp(42px, 6vh, 64px);
 }
 
 .subtitle {
@@ -43,11 +46,35 @@
   letter-spacing: 0.16em;
 }
 
+.gatewayBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin: 0 0 16px;
+  padding: 5px 10px;
+  border: 1px solid #c7d9ff;
+  border-radius: 999px;
+  background: #eef4ff;
+  color: #0033a1;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.gatewayDot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #0033a1;
+}
+
 .identityPanel h1 {
   max-width: 680px;
   margin: 0;
   color: var(--brand-navy-dark);
-  font-size: clamp(38px, 5.2vw, 70px);
+  font-size: clamp(36px, 4.3vw, 58px);
   font-weight: 750;
   letter-spacing: -0.045em;
   line-height: 1.04;
@@ -64,43 +91,78 @@
 .announcement {
   max-width: 610px;
   margin-top: 36px;
-  padding: 20px 22px;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 10px;
+  row-gap: 4px;
+  padding: 16px;
   border: 1px solid var(--portal-soft-border);
-  border-radius: 14px;
+  border-radius: 11px;
   background: var(--portal-soft-bg);
 }
 
-.announcementLabel {
+.announcementIcon {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  width: 18px;
+  height: 18px;
   color: var(--portal-primary);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
 }
 
 .announcement h2 {
-  margin: 7px 0 4px;
-  font-size: 17px;
+  grid-column: 2;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .announcement p {
+  grid-column: 2;
   margin: 0;
   color: #42566e;
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: 11px;
+  line-height: 1.55;
   white-space: pre-line;
 }
 
 .support {
-  display: grid;
-  gap: 4px;
-  margin-top: 36px;
+  margin-top: auto;
+  padding-top: 42px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 12px;
 }
 
-.support strong {
+.supportLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.supportLine a {
   color: var(--brand-text);
-  font-size: 14px;
+}
+
+.secureNote {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.secureNote svg {
+  width: 14px;
+  height: 14px;
+}
+
+.copyright {
+  margin-top: 10px;
+  color: var(--text-muted);
+  text-align: center;
+  font-size: 11px;
 }
 
 .loginPanel {
@@ -146,47 +208,126 @@
   gap: 22px;
 }
 
-.field {
-  display: grid;
-  gap: 8px;
-  color: var(--brand-text);
-  font-size: 13px;
-  font-weight: 650;
+.inputField,
+.form :global(.password-field--floating) {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding-top: 1.25rem;
+  border-bottom: 2px solid #cbd5e1;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
 
-.field input {
+.inputField:hover,
+.form :global(.password-field--floating:hover) {
+  border-bottom-color: #64748b;
+}
+
+.inputField:focus-within,
+.form :global(.password-field--floating:focus-within) {
+  border-bottom-color: var(--portal-primary);
+}
+
+.inputField > input {
   width: 100%;
-  min-height: 48px !important;
-  padding: 11px 13px !important;
-  border-color: var(--border-strong) !important;
-  border-radius: 8px !important;
-  font-size: 15px;
+  flex-grow: 1;
+  min-height: 42px !important;
+  padding: 0 0.5rem 0 0 !important;
+  outline: none;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #0f172a;
+  font-size: 0.975rem;
+  font-weight: 500;
+  line-height: 1.9;
 }
 
-.field input:focus {
-  border-color: var(--portal-primary) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--portal-primary) 15%, transparent);
+.inputField > input::placeholder,
+.form :global(.password-field--floating input::placeholder) {
+  opacity: 0;
+  color: #64748b;
+  font-weight: 400;
+  transition: opacity 0.2s ease;
 }
 
-.form :global(.password-field) {
-  gap: 8px;
+.inputField > input:focus::placeholder,
+.form :global(.password-field--floating input:focus::placeholder) {
+  opacity: 0.55;
 }
 
-.form :global(.password-field__label) {
-  color: var(--brand-text);
-  font-size: 13px;
-  font-weight: 650;
+.floatingLabel,
+.form :global(.password-field--floating .password-field__label) {
+  position: absolute;
+  top: 1.45rem;
+  left: 0;
+  z-index: 2;
+  pointer-events: none;
+  color: #475569;
+  font-size: 0.975rem;
+  font-weight: 500;
+  transform-origin: left top;
+  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), color 0.2s ease;
 }
 
-.form :global(.password-field__input) {
-  min-height: 48px;
-  border-radius: 8px;
-  font-size: 15px;
+.inputField:focus-within .floatingLabel,
+.inputField[data-filled="true"] .floatingLabel,
+.form :global(.password-field--floating:focus-within .password-field__label),
+.form :global(.password-field--filled .password-field__label),
+.form :global(.password-field--floating:has(input:-webkit-autofill) .password-field__label) {
+  transform: translateY(-1.35rem) scale(0.76);
+}
+
+.inputField:focus-within .floatingLabel,
+.form :global(.password-field--floating:focus-within .password-field__label) {
+  color: var(--portal-primary);
+  font-weight: 600;
+}
+
+.asterisk,
+.form :global(.password-field__asterisk) {
+  margin-left: 2px;
+  color: #94a3b8;
+  transition: color 0.2s ease;
+}
+
+.inputField:focus-within .asterisk,
+.form :global(.password-field--floating:focus-within .password-field__asterisk) {
+  color: #dc2626;
+}
+
+.form :global(.password-field--floating .password-field__control) {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+}
+
+.form :global(.password-field--floating .password-field__input) {
+  width: 100%;
+  min-height: 42px !important;
+  padding: 0 48px 0 0 !important;
+  outline: none;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #0f172a;
+  font-size: 0.975rem;
+  font-weight: 500;
+  line-height: 1.9;
+}
+
+.form :global(.password-field--floating .password-field__toggle) {
+  top: calc(50% + 10px);
 }
 
 .recoveryRow {
-  display: grid;
-  gap: 10px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
   margin-top: -8px;
   color: var(--text-muted);
   font-size: 12px;
@@ -195,6 +336,7 @@
 
 .recoveryRow a {
   width: fit-content;
+  flex: 0 0 auto;
   color: var(--portal-primary);
   font-size: 13px;
   font-weight: 650;
@@ -280,6 +422,15 @@
   .announcement,
   .support {
     margin-top: 24px;
+  }
+
+  .support {
+    padding-top: 32px;
+  }
+
+  .recoveryRow {
+    display: grid;
+    gap: 10px;
   }
 }
 

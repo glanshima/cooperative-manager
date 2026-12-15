@@ -77,39 +77,59 @@ export default function LoginPortal() {
       <section className={styles.identityPanel} aria-labelledby="portal-title">
         <div className={styles.identityInner}>
           <div className={styles.desktopBrand}>
-            <CooperativeBrand />
+            <CooperativeBrand size="portal" />
             <p className={styles.subtitle}>{portalSubtitle}</p>
           </div>
-          <p className={styles.eyebrow}>COOPERATIVE SERVICES</p>
-          <h1 id="portal-title">Your cooperative, connected.</h1>
+          <p className={styles.gatewayBadge}>
+            <span aria-hidden="true" className={styles.gatewayDot} />
+            Official Self-Service &amp; Admin Gateway
+          </p>
+          <h1 id="portal-title">
+            Manage your savings, loans, and cooperative records in one place.
+          </h1>
           <p className={styles.description}>
-            One secure place for members to follow their savings and loans, and for cooperative
-            teams to manage records and day-to-day services.
+            Sign in directly to inspect monthly contributions, track loan standing, update bio data,
+            or administer member accounts.
           </p>
 
           {showAnnouncement ? (
             <aside className={styles.announcement} aria-label="Cooperative announcement">
-              <span className={styles.announcementLabel}>NOTICE</span>
+              <svg className={styles.announcementIcon} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <circle cx="10" cy="10" r="7.25" stroke="currentColor" strokeWidth="1.5" />
+                <path d="M10 9v4M10 6.5h.01" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+              </svg>
               <h2>{branding.portal_announcement_title}</h2>
               <p>{branding.portal_announcement_body}</p>
             </aside>
           ) : null}
 
           <div className={styles.support}>
-            <strong>Need help signing in?</strong>
-            {branding.support_contact ? (
-              <a
-                href={
-                  branding.support_contact.includes("@")
-                    ? `mailto:${branding.support_contact}`
-                    : `tel:${branding.support_contact}`
-                }
-              >
-                {branding.support_contact}
-              </a>
-            ) : (
-              <span>Contact your cooperative office for account assistance.</span>
-            )}
+            <div className={styles.supportLine}>
+              <span>
+                Need portal access?{" "}
+                {branding.support_contact ? (
+                  <a
+                    href={
+                      branding.support_contact.includes("@")
+                        ? `mailto:${branding.support_contact}`
+                        : `tel:${branding.support_contact}`
+                    }
+                  >
+                    {branding.support_contact}
+                  </a>
+                ) : (
+                  <a href="mailto:secretariat@mactcoop.org">secretariat@mactcoop.org</a>
+                )}
+              </span>
+              <span className={styles.secureNote}>
+                <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <rect x="3.25" y="7" width="9.5" height="7" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
+                  <path d="M5.25 7V5a2.75 2.75 0 0 1 5.5 0v2" stroke="currentColor" strokeWidth="1.2" />
+                </svg>
+                SSL Secured
+              </span>
+            </div>
+            <div className={styles.copyright}>SIDGAKS Tech 2026 (c)</div>
           </div>
         </div>
       </section>
@@ -117,7 +137,7 @@ export default function LoginPortal() {
       <section className={styles.loginPanel} aria-labelledby="login-title">
         <div className={styles.loginInner}>
           <div className={styles.mobileBrand}>
-            <CooperativeBrand />
+            <CooperativeBrand size="portal" />
             <p className={styles.subtitle}>{portalSubtitle}</p>
           </div>
 
@@ -139,26 +159,32 @@ export default function LoginPortal() {
             </p>
           ) : (
             <form className={styles.form} onSubmit={handleSubmit}>
-              <label className={styles.field} htmlFor="portal-identifier">
-                <span>{identifierLabel} or admin username</span>
+              <div
+                className={styles.inputField}
+                data-filled={username.length > 0 ? "true" : undefined}
+              >
                 <input
                   id="portal-identifier"
                   name="username"
                   required
                   autoComplete="username"
-                  placeholder={`Enter your ${identifierLabel} or username`}
+                  placeholder="e.g. 32074 or admin.username"
                   value={username}
                   disabled={submitting}
                   onChange={(event) => setUsername(event.target.value)}
                 />
-              </label>
+                <label className={styles.floatingLabel} htmlFor="portal-identifier">
+                  {identifierLabel} or Admin Username <span className={styles.asterisk}>*</span>
+                </label>
+              </div>
 
               <PasswordInput
                 required
                 name="password"
                 label="Password"
-                placeholder="Enter your password"
+                placeholder="Password"
                 autoComplete="current-password"
+                floating
                 value={password}
                 disabled={submitting}
                 onChange={(event) => setPassword(event.target.value)}

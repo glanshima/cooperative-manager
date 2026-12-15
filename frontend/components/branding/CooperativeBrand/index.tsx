@@ -13,6 +13,7 @@ interface CooperativeBrandProps {
   logoUrl?: string | null;
   href?: string;
   tone?: "default" | "inverse";
+  size?: "default" | "portal";
 }
 
 export default function CooperativeBrand({
@@ -21,6 +22,7 @@ export default function CooperativeBrand({
   logoUrl,
   href,
   tone = "default",
+  size = "default",
 }: CooperativeBrandProps) {
   const { branding } = useBranding();
   const displayName = name ?? branding.cooperative_name;
@@ -40,7 +42,11 @@ export default function CooperativeBrand({
     </>
   );
 
-  const className = `${styles.brand} ${tone === "inverse" ? styles.inverse : ""}`;
+  const className = [
+    styles.brand,
+    tone === "inverse" ? styles.inverse : "",
+    size === "portal" ? styles.portal : "",
+  ].filter(Boolean).join(" ");
 
   if (href) {
     return (

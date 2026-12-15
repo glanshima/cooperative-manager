@@ -5,6 +5,7 @@ import { useId, useState, type CSSProperties, type InputHTMLAttributes } from "r
 type PasswordInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "style"> & {
   label: string;
   containerStyle?: CSSProperties;
+  floating?: boolean;
 };
 
 function EyeIcon() {
@@ -32,6 +33,7 @@ export default function PasswordInput({
   id,
   className,
   containerStyle,
+  floating = false,
   ...inputProps
 }: PasswordInputProps) {
   const generatedId = useId();
@@ -40,9 +42,16 @@ export default function PasswordInput({
   const action = visible ? "Hide" : "Show";
 
   return (
-    <div className="password-field" style={containerStyle}>
+    <div
+      className={`password-field${floating ? " password-field--floating" : ""}${floating && inputProps.value ? " password-field--filled" : ""}`}
+      style={containerStyle}
+    >
       <label className="password-field__label" htmlFor={inputId}>
-        {label}
+        {floating ? (
+          <>
+            {label} <span aria-hidden="true" className="password-field__asterisk">*</span>
+          </>
+        ) : label}
       </label>
       <div className="password-field__control">
         <input

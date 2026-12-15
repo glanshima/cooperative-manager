@@ -59,3 +59,41 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.portal {
+  gap: 15px;
+}
+
+.portal .monogram {
+  width: 62px;
+  height: 62px;
+  border-radius: 16px;
+  font-size: 27px;
+}
+
+.portal .logo {
+  max-width: 250px;
+  max-height: 68px;
+}
+
+.portal .name {
+  font-size: clamp(21px, 2vw, 25px);
+  letter-spacing: -0.025em;
+}
+
+@media (max-width: 1023px) {
+  .portal {
+    gap: 12px;
+  }
+
+  .portal .monogram {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    font-size: 23px;
+  }
+
+  .portal .name {
+    font-size: 20px;
+  }
+}
