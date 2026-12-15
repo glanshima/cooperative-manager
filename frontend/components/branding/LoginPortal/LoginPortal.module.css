@@ -348,6 +348,18 @@
   text-decoration: underline;
 }
 
+.backToLogin {
+  width: fit-content;
+  color: var(--portal-primary);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.backToLogin:hover {
+  color: var(--portal-primary-hover);
+  text-decoration: underline;
+}
+
 .submit {
   width: 100%;
   min-height: 48px;

@@ -9,7 +9,7 @@ import CooperativeBrand from "@/components/branding/CooperativeBrand";
 import { useBranding } from "@/components/branding/BrandingProvider";
 import PlatformAttribution from "@/components/branding/PlatformAttribution";
 import PasswordInput from "@/components/ui/PasswordInput";
-import { login } from "@/lib/api";
+import { forgotPassword, login } from "@/lib/api";
 import { postLoginPath } from "@/lib/authRedirect";
 
 import styles from "./LoginPortal.module.css";
@@ -25,13 +25,21 @@ function nextPathFromLocation(): string | null {
   return new URLSearchParams(window.location.search).get("next");
 }
 
-export default function LoginPortal() {
+interface LoginPortalProps {
+  mode?: "login" | "recovery";
+}
+
+export default function LoginPortal({ mode = "login" }: LoginPortalProps) {
   const router = useRouter();
   const { user, loading: sessionLoading } = useSession();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [recoveryIdentifier, setRecoveryIdentifier] = useState("");
+  const [recoverySubmitting, setRecoverySubmitting] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
   const { branding } = useBranding();
 
   useEffect(() => {
@@ -67,6 +75,23 @@ export default function LoginPortal() {
       setError(caught instanceof Error ? caught.message : "Could not sign in. Please try again.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleRecoverySubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!recoveryIdentifier.trim()) return;
+    setRecoveryError(null);
+    setRecoverySubmitting(true);
+    try {
+      const result = await forgotPassword(recoveryIdentifier.trim());
+      setRecoveryMessage(result.message);
+    } catch (caught) {
+      setRecoveryError(
+        caught instanceof Error ? caught.message : "Could not submit your request. Please try again."
+      );
+    } finally {
+      setRecoverySubmitting(false);
     }
   }
 
@@ -129,7 +154,7 @@ export default function LoginPortal() {
                 SSL Secured
               </span>
             </div>
-            <div className={styles.copyright}>SIDGAKS Tech 2026 (c)</div>
+            <div className={styles.copyright}>SIDGAKS Tech © 2026</div>
           </div>
         </div>
       </section>
@@ -142,15 +167,23 @@ export default function LoginPortal() {
           </div>
 
           <div className={styles.loginHeading}>
-            <span className={styles.eyebrow}>MEMBER & ADMIN ACCESS</span>
-            <h2 id="login-title">Welcome back</h2>
-            <p>Sign in with your cooperative account to continue.</p>
+            <span className={styles.eyebrow}>{mode === "recovery" ? "ACCOUNT RECOVERY" : "MEMBER & ADMIN ACCESS"}</span>
+            <h2 id="login-title">{mode === "recovery" ? "Forgot password" : "Welcome back"}</h2>
+            <p>
+              {mode === "recovery"
+                ? "Enter your PSN, username, or registered email address. If an account matches, we will send a password reset link."
+                : "Sign in with your cooperative account to continue."}
+            </p>
           </div>
 
-          {error ? (
+          {mode === "login" && error ? (
             <p className="notice notice--error" role="alert">
               {error}
             </p>
+          ) : null}
+
+          {mode === "recovery" && recoveryError ? (
+            <p className="notice notice--error" role="alert">{recoveryError}</p>
           ) : null}
 
           {checkingSession ? (
@@ -158,6 +191,43 @@ export default function LoginPortal() {
               {user ? "Opening your workspace…" : "Checking your sign-in…"}
             </p>
           ) : (
+            mode === "recovery" ? (
+              recoveryMessage ? (
+                <div className={styles.form}>
+                  <p className="notice notice--success" role="status">{recoveryMessage}</p>
+                  <a className={styles.backToLogin} href="/">← Back to login</a>
+                </div>
+              ) : (
+                <form className={styles.form} onSubmit={handleRecoverySubmit}>
+                  <div
+                    className={styles.inputField}
+                    data-filled={recoveryIdentifier.length > 0 ? "true" : undefined}
+                  >
+                    <input
+                      id="recovery-identifier"
+                      name="identifier"
+                      required
+                      autoComplete="username"
+                      placeholder="e.g. 32074 or admin@domain.com"
+                      value={recoveryIdentifier}
+                      disabled={recoverySubmitting}
+                      onChange={(event) => setRecoveryIdentifier(event.target.value)}
+                    />
+                    <label className={styles.floatingLabel} htmlFor="recovery-identifier">
+                      PSN, Username, or Email <span className={styles.asterisk}>*</span>
+                    </label>
+                  </div>
+                  <button
+                    type="submit"
+                    className={`btn btn-primary ${styles.submit}`}
+                    disabled={recoverySubmitting || !recoveryIdentifier.trim()}
+                  >
+                    {recoverySubmitting ? "Sending instructions…" : "Send Reset Link"}
+                  </button>
+                  <a className={styles.backToLogin} href="/">← Back to login</a>
+                </form>
+              )
+            ) : (
             <form className={styles.form} onSubmit={handleSubmit}>
               <div
                 className={styles.inputField}
@@ -192,7 +262,7 @@ export default function LoginPortal() {
 
               <div className={styles.recoveryRow}>
                 <span>Members: use your {identifierLabel}. Admins: use your username.</span>
-                <a href="/forgot-password">Forgot password?</a>
+                <a href="/forgot-password">Forgot your password?</a>
               </div>
 
               <button
@@ -203,6 +273,7 @@ export default function LoginPortal() {
                 {submitting ? "Signing in…" : "Log in"}
               </button>
             </form>
+            )
           )}
 
           <footer className={styles.platformCredit}>

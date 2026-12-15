@@ -19,6 +19,8 @@ export default function PlatformAttribution({
       <span>Powered by</span>
       <SeasonalKMark className={styles.symbol} />
       <span className={styles.name}>{PLATFORM_NAME}</span>
+      <span aria-hidden="true">|</span>
+      <span className={styles.name}>SIDGAKS Tech ©</span>
     </p>
   );
 }
