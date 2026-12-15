@@ -18,6 +18,16 @@ class CooperativeBrand:
     short_name: str
     monogram: str
     logo_url: str | None = None
+    portal_subtitle: str = "Member & Administrative Management Portal"
+    portal_identifier_label: str = "PSN"
+    portal_announcement_enabled: bool = False
+    portal_announcement_title: str = ""
+    portal_announcement_body: str = ""
+    support_contact: str = ""
+    portal_primary_color: str = "#0876c9"
+    portal_primary_hover_color: str = "#0665ac"
+    portal_soft_bg_color: str = "#e6f1fb"
+    portal_soft_border_color: str = "#c7d9ff"
 
 
 DEFAULT_BRAND = CooperativeBrand(
@@ -35,6 +45,16 @@ def brand_from_settings(settings: models.Settings | None) -> CooperativeBrand:
         short_name=settings.cooperative_short_name or DEFAULT_BRAND.short_name,
         monogram=settings.cooperative_monogram or DEFAULT_BRAND.monogram,
         logo_url=settings.logo_url,
+        portal_subtitle=settings.portal_subtitle,
+        portal_identifier_label=settings.portal_identifier_label,
+        portal_announcement_enabled=settings.portal_announcement_enabled,
+        portal_announcement_title=settings.portal_announcement_title,
+        portal_announcement_body=settings.portal_announcement_body,
+        support_contact=settings.support_contact,
+        portal_primary_color=settings.portal_primary_color,
+        portal_primary_hover_color=settings.portal_primary_hover_color,
+        portal_soft_bg_color=settings.portal_soft_bg_color,
+        portal_soft_border_color=settings.portal_soft_border_color,
     )
 
 

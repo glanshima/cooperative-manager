@@ -19,6 +19,16 @@ export const DEFAULT_BRANDING: Branding = {
   cooperative_short_name: COOPERATIVE_SHORT_NAME,
   cooperative_monogram: COOPERATIVE_MONOGRAM,
   logo_url: null,
+  portal_subtitle: "Member & Administrative Management Portal",
+  portal_identifier_label: "PSN",
+  portal_announcement_enabled: false,
+  portal_announcement_title: "",
+  portal_announcement_body: "",
+  support_contact: "",
+  portal_primary_color: "#0876c9",
+  portal_primary_hover_color: "#0665ac",
+  portal_soft_bg_color: "#e6f1fb",
+  portal_soft_border_color: "#c7d9ff",
 };
 
 interface BrandingContextValue {
@@ -46,7 +56,7 @@ export default function BrandingProvider({ children }: { children: ReactNode }) 
     let cancelled = false;
     getBranding()
       .then((data) => {
-        if (!cancelled) setBrandingState(data);
+        if (!cancelled) setBrandingState({ ...DEFAULT_BRANDING, ...data });
       })
       .catch(() => {
         // Keep the deployment defaults; a branding fetch failure must never

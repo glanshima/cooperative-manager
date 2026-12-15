@@ -7,7 +7,12 @@ import LoginPage from "../../app/login/page";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     push: vi.fn(),
+    replace: vi.fn(),
   }),
+}));
+
+vi.mock("@/components/auth/SessionProvider", () => ({
+  useSession: () => ({ user: null, loading: false }),
 }));
 
 // Mock the login API
@@ -19,22 +24,22 @@ describe("LoginPage", () => {
   it("renders login form", () => {
     render(<LoginPage />);
 
-    expect(screen.getByRole("heading", { name: "Log in" })).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("PSN or username")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Password")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /psn or admin username/i })).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Log in" })).toBeInTheDocument();
   });
 
-  it("shows login link when not signed in", () => {
+  it("shows password recovery when not signed in", () => {
     render(<LoginPage />);
 
-    expect(screen.getByRole("link", { name: "Forgot your password?" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Forgot password?" })).toBeInTheDocument();
   });
 
   it("carries the cooperative identity and platform credit", () => {
     render(<LoginPage />);
 
-    expect(screen.getByText("MACT Cooperative")).toBeInTheDocument();
+    expect(screen.getAllByText("MACT Cooperative")).toHaveLength(2);
     expect(screen.getByText("Koperra")).toBeInTheDocument();
   });
 });

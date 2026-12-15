@@ -23,7 +23,37 @@ LOGO_EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"
 
 # Owned by branding.manage rather than admin.settings_manage: editing the
 # cooperative's identity is a branding decision, not routine configuration.
-BRANDING_FIELDS = {"cooperative_name", "cooperative_short_name", "cooperative_monogram"}
+BRANDING_FIELDS = {
+    "cooperative_name",
+    "cooperative_short_name",
+    "cooperative_monogram",
+    "portal_subtitle",
+    "portal_identifier_label",
+    "portal_announcement_enabled",
+    "portal_announcement_title",
+    "portal_announcement_body",
+    "support_contact",
+    "portal_primary_color",
+    "portal_primary_hover_color",
+    "portal_soft_bg_color",
+    "portal_soft_border_color",
+}
+
+
+def _relative_luminance(color: str) -> float:
+    channels = [int(color[index : index + 2], 16) / 255 for index in (1, 3, 5)]
+    linear = [
+        channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+        for channel in channels
+    ]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast_ratio(first: str, second: str) -> float:
+    lighter, darker = sorted(
+        (_relative_luminance(first), _relative_luminance(second)), reverse=True
+    )
+    return (lighter + 0.05) / (darker + 0.05)
 
 
 def _get_or_create_settings(db: Session) -> models.Settings:
@@ -70,6 +100,44 @@ def update_settings(
         )
 
     settings = _get_or_create_settings(db)
+
+    merged_announcement_enabled = changes.get(
+        "portal_announcement_enabled", settings.portal_announcement_enabled
+    )
+    merged_announcement_title = changes.get(
+        "portal_announcement_title", settings.portal_announcement_title
+    )
+    merged_announcement_body = changes.get(
+        "portal_announcement_body", settings.portal_announcement_body
+    )
+    if merged_announcement_enabled and (
+        not merged_announcement_title.strip() or not merged_announcement_body.strip()
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Add an announcement title and message before displaying the notice.",
+        )
+
+    merged_portal_primary = changes.get("portal_primary_color", settings.portal_primary_color)
+    merged_portal_hover = changes.get(
+        "portal_primary_hover_color", settings.portal_primary_hover_color
+    )
+    merged_portal_soft = changes.get("portal_soft_bg_color", settings.portal_soft_bg_color)
+    if _contrast_ratio(merged_portal_primary, "#ffffff") < 4.5:
+        raise HTTPException(
+            status_code=400,
+            detail="The portal primary color must have at least 4.5:1 contrast with white.",
+        )
+    if _contrast_ratio(merged_portal_hover, "#ffffff") < 4.5:
+        raise HTTPException(
+            status_code=400,
+            detail="The portal hover color must have at least 4.5:1 contrast with white.",
+        )
+    if _contrast_ratio(merged_portal_soft, "#42566e") < 4.5:
+        raise HTTPException(
+            status_code=400,
+            detail="The portal soft background color must have at least 4.5:1 contrast with notice text.",
+        )
 
     # The spread length only means something for spread_first_months, and is
     # required there. Checked against the MERGED state, because setting the

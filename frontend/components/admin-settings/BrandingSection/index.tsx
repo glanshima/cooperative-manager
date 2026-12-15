@@ -14,6 +14,12 @@ const ALLOWED_LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const ALLOWED_LOGO_LABEL = "PNG, JPEG or WebP";
 const MAX_LOGO_BYTES = 1_000_000;
 const FEEDBACK_TIMEOUT_MS = 10_000;
+const PORTAL_COLOR_DEFAULTS = {
+  portal_primary_color: "#0876c9",
+  portal_primary_hover_color: "#0665ac",
+  portal_soft_bg_color: "#e6f1fb",
+  portal_soft_border_color: "#c7d9ff",
+};
 
 type Settings = NonNullable<SettingsPageModel["settings"]>;
 
@@ -179,6 +185,91 @@ export default function BrandingSection({
           />
         </label>
       </div>
+
+      <fieldset className={styles.portalSettings} disabled={readOnly}>
+        <legend>Sign-in page</legend>
+        <div className="form-grid">
+          <label>
+            Portal subtitle
+            <input
+              maxLength={160}
+              value={settings.portal_subtitle ?? "Member & Administrative Management Portal"}
+              onChange={(e) => setField("portal_subtitle", e.target.value)}
+            />
+          </label>
+          <label>
+            Member identifier label
+            <input
+              maxLength={32}
+              value={settings.portal_identifier_label ?? "PSN"}
+              onChange={(e) => setField("portal_identifier_label", e.target.value)}
+            />
+          </label>
+          <label>
+            Support contact (email or phone)
+            <input
+              maxLength={254}
+              value={settings.support_contact ?? ""}
+              onChange={(e) => setField("support_contact", e.target.value)}
+            />
+          </label>
+        </div>
+
+        <label className={styles.announcementToggle}>
+          <input
+            type="checkbox"
+            checked={settings.portal_announcement_enabled ?? false}
+            onChange={(e) => setField("portal_announcement_enabled", e.target.checked)}
+          />
+          Show a public sign-in announcement
+        </label>
+        <div className="form-grid">
+          <label>
+            Announcement title
+            <input
+              maxLength={120}
+              value={settings.portal_announcement_title ?? ""}
+              onChange={(e) => setField("portal_announcement_title", e.target.value)}
+            />
+          </label>
+          <label>
+            Announcement message
+            <textarea
+              maxLength={2000}
+              rows={3}
+              value={settings.portal_announcement_body ?? ""}
+              onChange={(e) => setField("portal_announcement_body", e.target.value)}
+            />
+          </label>
+        </div>
+
+        <div>
+          <strong>Portal colors</strong>
+          <p className={styles.hint}>
+            Primary colors need readable contrast with white button text, and the notice background
+            needs contrast with its text. The sign-in page uses the current app colors until changed.
+          </p>
+          <div className={styles.colors}>
+            {([
+              ["portal_primary_color", "Primary"],
+              ["portal_primary_hover_color", "Primary hover"],
+              ["portal_soft_bg_color", "Notice background"],
+              ["portal_soft_border_color", "Notice border"],
+            ] as const).map(([key, label]) => (
+              <label className={styles.colorField} key={key}>
+                {label}
+                <input
+                  aria-label={`${label} color`}
+                  type="color"
+                  value={settings[key] ?? PORTAL_COLOR_DEFAULTS[key]}
+                  onChange={(e) => setField(key, e.target.value)}
+                />
+                <span>{settings[key] ?? PORTAL_COLOR_DEFAULTS[key]}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      </fieldset>
 
       <div className={styles.logoRow}>
         {shownLogo ? (

@@ -27,6 +27,16 @@ def test_public_branding_returns_defaults_without_auth_and_without_creating_sett
         "cooperative_short_name": "MACT",
         "cooperative_monogram": "M",
         "logo_url": None,
+        "portal_subtitle": "Member & Administrative Management Portal",
+        "portal_identifier_label": "PSN",
+        "portal_announcement_enabled": False,
+        "portal_announcement_title": "",
+        "portal_announcement_body": "",
+        "support_contact": "",
+        "portal_primary_color": "#0876c9",
+        "portal_primary_hover_color": "#0665ac",
+        "portal_soft_bg_color": "#e6f1fb",
+        "portal_soft_border_color": "#c7d9ff",
     }
     # A signed-out read must not have the side effect of creating a row.
     assert db_session.query(models.Settings).count() == 0
@@ -42,7 +52,22 @@ def test_public_branding_exposes_only_the_branding_slice(client, db_session):
 
     assert payload["cooperative_name"] == "Unity Cooperative"
     assert payload["cooperative_short_name"] == "Unity"
-    assert set(payload) == {"cooperative_name", "cooperative_short_name", "cooperative_monogram", "logo_url"}
+    assert set(payload) == {
+        "cooperative_name",
+        "cooperative_short_name",
+        "cooperative_monogram",
+        "logo_url",
+        "portal_subtitle",
+        "portal_identifier_label",
+        "portal_announcement_enabled",
+        "portal_announcement_title",
+        "portal_announcement_body",
+        "support_contact",
+        "portal_primary_color",
+        "portal_primary_hover_color",
+        "portal_soft_bg_color",
+        "portal_soft_border_color",
+    }
 
 
 def test_update_branding_fields_through_settings_put(client, db_session, seed_permissions):
@@ -152,6 +177,58 @@ def test_branding_permission_alone_still_updates_branding_fields(client, db_sess
 
     assert res.status_code == 200
     assert res.json()["cooperative_name"] == "Branding Only Cooperative"
+
+
+def test_portal_branding_settings_update_and_public_read(client, db_session, seed_permissions):
+    admin = _admin_with_branding_permission(db_session, "portal_brand_admin")
+
+    updated = client.put(
+        "/api/settings",
+        json={
+            "portal_subtitle": "Member services portal",
+            "portal_identifier_label": "Staff ID",
+            "portal_announcement_enabled": True,
+            "portal_announcement_title": "Office hours",
+            "portal_announcement_body": "The office closes at 2 PM.",
+            "support_contact": "help@mactcoop.org",
+            "portal_primary_color": "#0033a1",
+            "portal_primary_hover_color": "#00257a",
+            "portal_soft_bg_color": "#eef4ff",
+            "portal_soft_border_color": "#c7d9ff",
+        },
+        headers=auth_headers(admin),
+    )
+
+    assert updated.status_code == 200, updated.text
+    public = client.get("/api/branding")
+    assert public.status_code == 200
+    assert public.json()["portal_identifier_label"] == "Staff ID"
+    assert public.json()["portal_announcement_enabled"] is True
+    assert public.json()["support_contact"] == "help@mactcoop.org"
+
+
+def test_portal_announcement_requires_title_and_body(client, db_session, seed_permissions):
+    admin = _admin_with_branding_permission(db_session, "portal_announcement_admin")
+    response = client.put(
+        "/api/settings",
+        json={"portal_announcement_enabled": True},
+        headers=auth_headers(admin),
+    )
+
+    assert response.status_code == 400
+    assert "announcement title" in response.json()["detail"]
+
+
+def test_portal_primary_color_must_contrast_with_white(client, db_session, seed_permissions):
+    admin = _admin_with_branding_permission(db_session, "portal_color_admin")
+    response = client.put(
+        "/api/settings",
+        json={"portal_primary_color": "#ffffff"},
+        headers=auth_headers(admin),
+    )
+
+    assert response.status_code == 400
+    assert "contrast with white" in response.json()["detail"]
 
 
 def _stub_blob(monkeypatch, url="https://blob.example.test/logo.png", uploads=None, deletes=None):

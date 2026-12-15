@@ -1977,6 +1977,21 @@ class Settings(Base):
     # or removing it deletes the blob by that same URL.
     logo_url = Column(String(500), nullable=True)
 
+    # Public copy and styling for the signed-out portal. Each deployment has
+    # one settings row, so these values are scoped to its cooperative.
+    portal_subtitle = Column(
+        String(160), nullable=False, default="Member & Administrative Management Portal"
+    )
+    portal_identifier_label = Column(String(32), nullable=False, default="PSN")
+    portal_announcement_enabled = Column(Boolean, nullable=False, default=False)
+    portal_announcement_title = Column(String(120), nullable=False, default="")
+    portal_announcement_body = Column(Text, nullable=False, default="")
+    support_contact = Column(String(254), nullable=False, default="")
+    portal_primary_color = Column(String(7), nullable=False, default="#0876c9")
+    portal_primary_hover_color = Column(String(7), nullable=False, default="#0665ac")
+    portal_soft_bg_color = Column(String(7), nullable=False, default="#e6f1fb")
+    portal_soft_border_color = Column(String(7), nullable=False, default="#c7d9ff")
+
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

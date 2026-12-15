@@ -1,4 +1,5 @@
 import uuid
+import re
 from datetime import datetime, date
 from decimal import Decimal
 from typing import Optional, List
@@ -1493,6 +1494,16 @@ class SettingsOut(BaseModel):
     cooperative_short_name: str
     cooperative_monogram: str
     logo_url: Optional[str] = None
+    portal_subtitle: str
+    portal_identifier_label: str
+    portal_announcement_enabled: bool
+    portal_announcement_title: str
+    portal_announcement_body: str
+    support_contact: str
+    portal_primary_color: str
+    portal_primary_hover_color: str
+    portal_soft_bg_color: str
+    portal_soft_border_color: str
 
 
 class SettingsUpdate(BaseModel):
@@ -1527,6 +1538,16 @@ class SettingsUpdate(BaseModel):
     cooperative_name: Optional[str] = Field(default=None, max_length=120)
     cooperative_short_name: Optional[str] = Field(default=None, max_length=32)
     cooperative_monogram: Optional[str] = Field(default=None, max_length=8)
+    portal_subtitle: Optional[str] = Field(default=None, max_length=160)
+    portal_identifier_label: Optional[str] = Field(default=None, max_length=32)
+    portal_announcement_enabled: Optional[bool] = None
+    portal_announcement_title: Optional[str] = Field(default=None, max_length=120)
+    portal_announcement_body: Optional[str] = Field(default=None, max_length=2000)
+    support_contact: Optional[str] = Field(default=None, max_length=254)
+    portal_primary_color: Optional[str] = None
+    portal_primary_hover_color: Optional[str] = None
+    portal_soft_bg_color: Optional[str] = None
+    portal_soft_border_color: Optional[str] = None
 
     @field_validator("cooperative_name", "cooperative_short_name", "cooperative_monogram")
     @classmethod
@@ -1540,6 +1561,59 @@ class SettingsUpdate(BaseModel):
             raise ValueError("must not be blank")
         return collapsed
 
+    @field_validator("portal_subtitle", "portal_identifier_label")
+    @classmethod
+    def _validate_portal_required_text(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        collapsed = " ".join(value.split())
+        if not collapsed:
+            raise ValueError("must not be blank")
+        return collapsed
+
+    @field_validator("portal_announcement_title")
+    @classmethod
+    def _normalize_optional_portal_text(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return " ".join(value.split())
+
+    @field_validator("support_contact")
+    @classmethod
+    def _validate_support_contact(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        normalized = " ".join(value.split())
+        if normalized and "@" in normalized:
+            if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", normalized):
+                raise ValueError("must be a valid email address or phone number")
+        elif normalized and sum(character.isdigit() for character in normalized) < 7:
+            raise ValueError("must be a valid email address or phone number")
+        return normalized
+
+    @field_validator("portal_announcement_body")
+    @classmethod
+    def _normalize_announcement_body(cls, value: Optional[str]) -> Optional[str]:
+        return value.strip() if value is not None else value
+
+    @field_validator(
+        "portal_primary_color",
+        "portal_primary_hover_color",
+        "portal_soft_bg_color",
+        "portal_soft_border_color",
+    )
+    @classmethod
+    def _validate_portal_color(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        if (
+            len(value) != 7
+            or value[0] != "#"
+            or any(character not in "0123456789abcdefABCDEF" for character in value[1:])
+        ):
+            raise ValueError("must be a six-digit hex color")
+        return value.lower()
+
 
 class BrandingOut(BaseModel):
     """The public slice of settings: what a signed-out screen may render."""
@@ -1550,6 +1624,16 @@ class BrandingOut(BaseModel):
     cooperative_short_name: str
     cooperative_monogram: str
     logo_url: Optional[str] = None
+    portal_subtitle: str
+    portal_identifier_label: str
+    portal_announcement_enabled: bool
+    portal_announcement_title: str
+    portal_announcement_body: str
+    support_contact: str
+    portal_primary_color: str
+    portal_primary_hover_color: str
+    portal_soft_bg_color: str
+    portal_soft_border_color: str
 
 
 class LogoUploadIn(BaseModel):

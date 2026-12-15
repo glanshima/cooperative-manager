@@ -1,10 +1,5 @@
-"use client";
-
-import HomeView from "@/components/home/HomeView";
-import { useHomePage } from "@/components/home/hooks/useHomePage";
+import LoginPortal from "@/components/branding/LoginPortal";
 
 export default function Home() {
-  const model = useHomePage();
-
-  return <HomeView model={model} />;
+  return <LoginPortal />;
 }
