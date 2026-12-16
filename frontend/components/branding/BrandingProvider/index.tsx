@@ -34,6 +34,7 @@ export const DEFAULT_BRANDING: Branding = {
 
 interface BrandingContextValue {
   branding: Branding;
+  loaded: boolean;
   setBranding: (patch: Partial<Branding>) => void;
 }
 
@@ -43,6 +44,7 @@ export function useBranding(): BrandingContextValue {
   return (
     useContext(BrandingContext) ?? {
       branding: DEFAULT_BRANDING,
+      loaded: true,
       // Components rendered on their own (tests, isolated previews) have no
       // provider to update; discarding the patch is the correct no-op.
       setBranding: () => {},
@@ -52,16 +54,21 @@ export function useBranding(): BrandingContextValue {
 
 export default function BrandingProvider({ children }: { children: ReactNode }) {
   const [branding, setBrandingState] = useState<Branding>(DEFAULT_BRANDING);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     getBranding()
       .then((data) => {
-        if (!cancelled) setBrandingState({ ...DEFAULT_BRANDING, ...data });
+        if (!cancelled) {
+          setBrandingState({ ...DEFAULT_BRANDING, ...data });
+          setLoaded(true);
+        }
       })
       .catch(() => {
         // Keep the deployment defaults; a branding fetch failure must never
         // block sign-in or the dashboard.
+        if (!cancelled) setLoaded(true);
       });
     return () => {
       cancelled = true;
@@ -71,9 +78,10 @@ export default function BrandingProvider({ children }: { children: ReactNode }) 
   const value = useMemo<BrandingContextValue>(
     () => ({
       branding,
+      loaded,
       setBranding: (patch) => setBrandingState((current) => ({ ...current, ...patch })),
     }),
-    [branding]
+    [branding, loaded]
   );
 
   return <BrandingContext.Provider value={value}>{children}</BrandingContext.Provider>;

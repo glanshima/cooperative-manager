@@ -1,40 +1,34 @@
-import type { DashboardTrend } from "@/lib/api";
+import type { DashboardCashflow } from "@/lib/api";
 import { formatMoney } from "@/components/deductions/labels";
 
 import styles from "./TrendChart.module.css";
 
-const WIDTH = 640;
-const HEIGHT = 220;
-const BASE = 190;
-const PLOT_HEIGHT = 166;
-const BAR_WIDTH = 28;
-const BAR_GAP = 8;
+const WIDTH = 700;
+const HEIGHT = 260;
+const LEFT = 76;
+const RIGHT = 16;
+const TOP = 18;
+const BASE = 214;
+const PLOT_HEIGHT = BASE - TOP;
+const BAR_WIDTH = 24;
+const BAR_GAP = 5;
 
-function monthLabel(key: string, showYear: boolean): string {
-  const [year, month] = key.split("-").map(Number);
-  const name = new Date(year, month - 1, 1).toLocaleString(undefined, { month: "short" });
-  return showYear ? `${name} ${String(year).slice(2)}` : name;
-}
-
-export default function TrendChart({ trend }: { trend: DashboardTrend }) {
+export default function TrendChart({ trend }: { trend: DashboardCashflow }) {
   const series = [
-    trend.savings ? { key: "savings", label: "Savings", values: trend.savings } : null,
+    trend.savings ? { key: "savings", label: "Savings", values: trend.savings, color: "#026aa7" } : null,
     trend.repayments
-      ? { key: "repayments", label: "Verified repayments", values: trend.repayments }
+      ? { key: "repayments", label: "Verified repayments", values: trend.repayments, color: "#15803d" }
       : null,
   ].filter((item): item is NonNullable<typeof item> => item !== null);
 
   const peak = Math.max(0, ...series.flatMap((item) => item.values.map(Number)));
-  const count = trend.months.length;
-  const slot = WIDTH / count;
-  const block = series.length * BAR_WIDTH + (series.length - 1) * BAR_GAP;
+  const count = trend.labels.length;
+  const plotWidth = WIDTH - LEFT - RIGHT;
+  const slot = plotWidth / Math.max(count, 1);
+  const block = series.length * BAR_WIDTH + Math.max(series.length - 1, 0) * BAR_GAP;
 
-  if (!peak) {
-    return (
-      <p className={styles.empty}>
-        No savings or verified repayments in the last six months.
-      </p>
-    );
+  if (!peak || !count) {
+    return <p className={styles.empty}>No savings or verified repayments in this period.</p>;
   }
 
   return (
@@ -42,69 +36,79 @@ export default function TrendChart({ trend }: { trend: DashboardTrend }) {
       <div className={styles.legend}>
         {series.map((item) => (
           <span key={item.key} className={styles.legendItem}>
-            <span
-              className={styles.swatch}
-              style={{ background: item.key === "savings" ? "var(--primary)" : "var(--success)" }}
-              aria-hidden="true"
-            />
+            <span className={styles.swatch} style={{ background: item.color }} aria-hidden="true" />
             {item.label}
           </span>
         ))}
       </div>
-      <svg
-        className={styles.chart}
-        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-        role="img"
-        aria-label="Monthly savings and verified repayments over the last six months"
-      >
-        <text x="0" y="12" className={styles.axisLabel}>
-          ₦{formatMoney(peak)}
-        </text>
-        {trend.months.map((month, position) => {
-          const slotStart = position * slot;
-          const blockStart = slotStart + (slot - block) / 2;
-          return (
-            <g key={month}>
-              {series.map((item, index) => {
-                const height = (Number(item.values[position]) / peak) * PLOT_HEIGHT;
-                return (
-                  <rect
-                    key={item.key}
-                    x={blockStart + index * (BAR_WIDTH + BAR_GAP)}
-                    y={BASE - height}
-                    width={BAR_WIDTH}
-                    height={height}
-                    rx="2"
-                    fill={item.key === "savings" ? "var(--primary)" : "var(--success)"}
-                  />
-                );
-              })}
-              <text x={slotStart + slot / 2} y={BASE + 18} textAnchor="middle" className={styles.axisLabel}>
-                {monthLabel(month, position === 0 || month.endsWith("-01"))}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
+      <div className={styles.chartScroll}>
+        <svg
+          className={styles.chart}
+          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          role="img"
+          aria-label={
+            trend.granularity === "month" && trend.labels.length === 6
+              ? "Monthly savings and verified repayments over the last six months"
+              : `${trend.granularity} cashflow comparing savings and verified repayments`
+          }
+        >
+          {[0, 0.5, 1].map((fraction) => {
+            const y = BASE - PLOT_HEIGHT * fraction;
+            const value = peak * fraction;
+            return (
+              <g key={fraction}>
+                <line x1={LEFT} y1={y} x2={WIDTH - RIGHT} y2={y} className={styles.gridLine} />
+                <text x={LEFT - 8} y={y + 4} textAnchor="end" className={styles.axisLabel}>
+                  ₦{formatMoney(value)}
+                </text>
+              </g>
+            );
+          })}
+          {trend.labels.map((label, position) => {
+            const slotStart = LEFT + position * slot;
+            const blockStart = slotStart + (slot - block) / 2;
+            return (
+              <g key={`${label}-${position}`}>
+                {series.map((item, index) => {
+                  const value = Number(item.values[position] ?? 0);
+                  const height = (value / peak) * PLOT_HEIGHT;
+                  return (
+                    <rect
+                      key={item.key}
+                      x={blockStart + index * (BAR_WIDTH + BAR_GAP)}
+                      y={BASE - height}
+                      width={BAR_WIDTH}
+                      height={Math.max(height, value ? 1 : 0)}
+                      rx="3"
+                      fill={item.color}
+                    >
+                      <title>{`${label} · ${item.label}: ₦${formatMoney(value)}`}</title>
+                    </rect>
+                  );
+                })}
+                <text x={slotStart + slot / 2} y={BASE + 20} textAnchor="middle" className={styles.axisLabel}>
+                  {label}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
       <div className={styles.visuallyHidden}>
         <table>
-          <caption>Last six months by month</caption>
+          <caption>Cashflow by {trend.granularity}</caption>
           <thead>
             <tr>
-              <th scope="col">Month</th>
-              {series.map((item) => (
-                <th key={item.key} scope="col">
-                  {item.label}
-                </th>
-              ))}
+              <th scope="col">Period</th>
+              {series.map((item) => <th key={item.key} scope="col">{item.label}</th>)}
             </tr>
           </thead>
           <tbody>
-            {trend.months.map((month, position) => (
-              <tr key={month}>
-                <th scope="row">{month}</th>
+            {trend.labels.map((label, position) => (
+              <tr key={`${label}-${position}`}>
+                <th scope="row">{label}</th>
                 {series.map((item) => (
-                  <td key={item.key}>₦{formatMoney(item.values[position])}</td>
+                  <td key={item.key}>₦{formatMoney(item.values[position] ?? 0)}</td>
                 ))}
               </tr>
             ))}

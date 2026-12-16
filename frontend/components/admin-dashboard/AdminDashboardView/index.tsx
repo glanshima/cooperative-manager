@@ -1,9 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 
 import { formatMoney } from "@/components/deductions/labels";
-import DashboardHeader from "@/components/ui/DashboardHeader";
+import Modal from "@/components/ui/Modal";
+import MemberAvatar from "@/components/ui/MemberAvatar";
 import StatusMessage from "@/components/ui/StatusMessage";
 import { lastNameFirst } from "@/lib/names";
 import { hasAnyPermission, hasPermission } from "@/lib/permissions";
@@ -17,6 +19,7 @@ import styles from "./AdminDashboardView.module.css";
 const PERIOD_OPTIONS: { key: DashboardPeriodKey; label: string }[] = [
   { key: "this_month", label: "This month" },
   { key: "last_month", label: "Last month" },
+  { key: "last_six_months", label: "Last 6 months" },
   { key: "this_year", label: "This year" },
   { key: "last_year", label: "Last year" },
 ];
@@ -51,14 +54,46 @@ function when(value: string): string {
   return new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-export default function AdminDashboardView({ model }: { model: AdminDashboardPageModel }) {
+function eventTone(eventType: string): string {
+  if (eventType.includes("login_succeeded")) return "success";
+  if (eventType.includes("login_failed")) return "danger";
+  if (eventType.includes("password") || eventType.includes("recovery")) return "warning";
+  if (eventType.includes("repayment") || eventType.includes("payment")) return "info";
+  if (eventType.includes("logout")) return "muted";
+  return "neutral";
+}
+
+function queueDescription(key: string, amount?: string | null): string {
+  if (key === "applications_review") return "Requires committee approval";
+  if (key === "disbursements") return "Ready for treasury payout";
+  if (key === "deduction_drafts") return "Pending payroll schedule lock";
+  return amount ? `Pending total · ${money(amount)}` : "Awaiting your action";
+}
+
+export default function AdminDashboardView({
+  model,
+  onLogout = () => {},
+}: {
+  model: AdminDashboardPageModel;
+  onLogout?: () => void;
+}) {
+  const [profileOpen, setProfileOpen] = useState(false);
   const { user } = model.auth;
   const data = model.data;
   const headingName = user ? lastNameFirst(user.member_name) ?? user.username : null;
+  const chartData = data?.cashflow ?? (data?.trend ? {
+    granularity: "month" as const,
+    labels: data.trend.months.map((month) => {
+      const [year, monthNumber] = month.split("-").map(Number);
+      return new Date(year, monthNumber - 1, 1).toLocaleDateString(undefined, { month: "short" });
+    }),
+    savings: data.trend.savings,
+    repayments: data.trend.repayments,
+  } : null);
 
   const canAct = user ? hasAnyPermission(user.permissions, ACTION_PERMISSIONS) : false;
   const hasPeriodFigures = Boolean(
-    data && (data.members || data.savings || data.loans || data.deductions)
+    data && (data.members || data.savings || data.loans || data.deductions || data.cashflow)
   );
   const hasSnapshotFigures = Boolean(
     data && (data.members || data.savings || data.loans || data.cashbook || data.dividends)
@@ -76,7 +111,86 @@ export default function AdminDashboardView({ model }: { model: AdminDashboardPag
 
   return (
     <main className="page page--1200">
-      <DashboardHeader name={headingName} fallbackTitle="Admin Dashboard" />
+      <header className={styles.executiveHeader}>
+        <div className={styles.executiveIdentity}>
+          <button
+            type="button"
+            className={styles.profileTrigger}
+            aria-label="Open administrator profile"
+            onClick={() => setProfileOpen(true)}
+          >
+            <MemberAvatar
+              memberId={user?.member_id}
+              hasPhoto={user?.member_has_photo ?? false}
+              lastName={user?.member_last_name}
+              name={user?.member_name ?? user?.username}
+              size={48}
+            />
+            <span className={styles.onlineDot} aria-label="Signed in" />
+          </button>
+          <div className={styles.greetingBlock}>
+            <div className={styles.greetingLine}>
+              <h1>{headingName ? `Welcome, ${headingName}` : "Admin Dashboard"}</h1>
+              <span className={styles.adminBadge}>Admin</span>
+            </div>
+            {data ? (
+              <p>
+                Balances are current · Period figures count transactions dated {day(data.period.start)} – {day(data.period.end)}
+              </p>
+            ) : (
+              <p>Cooperative operations overview</p>
+            )}
+          </div>
+        </div>
+        <div className={styles.headerTools}>
+          {hasPeriodFigures && (
+            <div className={styles.periodGroup} role="group" aria-label="Reporting period">
+              {PERIOD_OPTIONS.map((option) => (
+                <button
+                  key={option.key}
+                  type="button"
+                  className={styles.periodButton}
+                  aria-pressed={model.period === option.key}
+                  onClick={() => model.setPeriod(option.key)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {model.refreshing && <span className={styles.updating} aria-live="polite">Updating…</span>}
+        </div>
+      </header>
+
+      {profileOpen && user && (
+        <Modal
+          title="Administrator Profile"
+          onClose={() => setProfileOpen(false)}
+          closeLabel="Close administrator profile"
+          maxWidth={520}
+        >
+          <div className={styles.profileDetails}>
+            <MemberAvatar
+              memberId={user.member_id}
+              hasPhoto={user.member_has_photo ?? false}
+              lastName={user.member_last_name}
+              name={user.member_name ?? user.username}
+              size={112}
+              alt={`${user.member_name ?? user.username}'s profile photo`}
+            />
+            <dl className={styles.profileGrid}>
+              <div><dt>Full name</dt><dd>{user.member_name || "Not linked to a member record"}</dd></div>
+              <div><dt>Username</dt><dd>{user.username}</dd></div>
+              {user.member_psn && <div><dt>PSN</dt><dd>{user.member_psn}</dd></div>}
+              <div><dt>Account</dt><dd>Administrator</dd></div>
+            </dl>
+            <div className={styles.profileActions}>
+              <Link className="btn btn-secondary" href="/change-password">Change password</Link>
+              <button className="btn btn-danger" type="button" onClick={onLogout}>Log out</button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {model.error && (
         <StatusMessage tone="error" onDismiss={model.dismissError} dismissLabel="Dismiss error">
@@ -104,32 +218,9 @@ export default function AdminDashboardView({ model }: { model: AdminDashboardPag
       ) : (
         <>
           {hasPeriodFigures && (
-            <>
-              <div className={styles.controls}>
-                <div className={styles.periodGroup} role="group" aria-label="Reporting period">
-                  {PERIOD_OPTIONS.map((option) => (
-                    <button
-                      key={option.key}
-                      type="button"
-                      className={styles.periodButton}
-                      aria-pressed={model.period === option.key}
-                      onClick={() => model.setPeriod(option.key)}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-                {model.refreshing && (
-                  <span className={styles.updating} aria-live="polite">
-                    Updating…
-                  </span>
-                )}
-              </div>
-              <p className={styles.caption}>
-                Balances are current. Period figures count only transactions dated{" "}
-                {day(data.period.start)} – {day(data.period.end)}.
-              </p>
-            </>
+            <p className={styles.caption}>
+              Balances above are current; activity below follows the selected date range.
+            </p>
           )}
 
           {hasSnapshotFigures && (
@@ -137,7 +228,7 @@ export default function AdminDashboardView({ model }: { model: AdminDashboardPag
               <div className={styles.sectionHead}>
                 <h2 className={styles.sectionTitle}>At a glance</h2>
               </div>
-              <div className={styles.statGrid}>
+              <div className={`${styles.statGrid} ${styles.snapshotGrid}`}>
                 {data.members && (
                   <StatCard
                     label="Members"
@@ -210,24 +301,27 @@ export default function AdminDashboardView({ model }: { model: AdminDashboardPag
             <section className={styles.section}>
               <div className={styles.sectionHead}>
                 <h2 className={styles.sectionTitle}>Needs attention</h2>
+                {data.queues.length > 0 && (
+                  <span className={styles.queueSummary}>
+                    {data.queues.reduce((total, item) => total + item.count, 0).toLocaleString()} pending
+                  </span>
+                )}
               </div>
-              <div className={styles.panel}>
+              <div className={styles.queueGrid}>
                 {data.queues.length === 0 ? (
-                  <p className={styles.empty}>Nothing is waiting on you right now.</p>
+                  <p className={`${styles.panel} ${styles.empty}`}>Nothing is waiting on you right now.</p>
                 ) : (
-                  <ul className={styles.queueList}>
-                    {data.queues.map((item) => (
-                      <li key={item.key} className={styles.queueItem}>
-                        <Link href={item.href} className={styles.queueLink}>
-                          <span className={styles.queueLabel}>{item.label}</span>
-                          <span className={styles.queueMeta}>
-                            {item.amount ? <span>{money(item.amount)}</span> : null}
-                            <span className={styles.queueCount}>{item.count.toLocaleString()}</span>
-                          </span>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
+                  data.queues.map((item) => (
+                    <Link key={item.key} href={item.href} className={styles.queueCard}>
+                      <span className={styles.queueDot} aria-hidden="true" />
+                      <span className={styles.queueCardBody}>
+                        <span className={styles.queueLabel}>{item.label}</span>
+                        <span className={styles.queueDescription}>{queueDescription(item.key, item.amount)}</span>
+                      </span>
+                      <span className={styles.queueCount}>{item.count.toLocaleString()}</span>
+                      <span className={styles.queueChevron} aria-hidden="true">›</span>
+                    </Link>
+                  ))
                 )}
               </div>
             </section>
@@ -236,7 +330,7 @@ export default function AdminDashboardView({ model }: { model: AdminDashboardPag
           {hasMovementFigures && (
             <section className={styles.section}>
               <div className={styles.sectionHead}>
-                <h2 className={styles.sectionTitle}>{data.period.label}</h2>
+                <h2 className={styles.sectionTitle}>{data.period.label} · Period Activity</h2>
               </div>
               <div className={`${styles.statGrid} ${styles.movementGrid}`}>
                 {data.members && (
@@ -292,44 +386,48 @@ export default function AdminDashboardView({ model }: { model: AdminDashboardPag
             </section>
           )}
 
-          {data.trend && (
+          {(chartData || data.activity) && (
             <section className={styles.section}>
-              <div className={styles.sectionHead}>
-                <h2 className={styles.sectionTitle}>Last 6 months</h2>
-              </div>
-              <div className={styles.panel}>
-                <TrendChart trend={data.trend} />
-              </div>
-            </section>
-          )}
-
-          {data.activity && (
-            <section className={styles.section}>
-              <div className={styles.sectionHead}>
-                <h2 className={styles.sectionTitle}>Recent activity</h2>
-                {user && hasPermission(user.permissions, "audit.view") && (
-                  <Link href="/admin/audit" className={styles.sectionLink}>
-                    View audit log
-                  </Link>
+              <div className={`${styles.activitySplit} ${!chartData ? styles.activityOnly : ""}`}>
+                {chartData && (
+                  <div>
+                    <div className={styles.sectionHead}>
+                      <h2 className={styles.sectionTitle}>
+                        {data.cashflow ? `${data.period.label} · Cashflow` : "Last 6 months"}
+                      </h2>
+                    </div>
+                    <div className={styles.panel}>
+                      <TrendChart trend={chartData} />
+                    </div>
+                  </div>
                 )}
-              </div>
-              <div className={styles.panel}>
-                {data.activity.length === 0 ? (
-                  <p className={styles.empty}>No activity has been recorded yet.</p>
-                ) : (
-                  <ul className={styles.activityList}>
-                    {data.activity.map((event, index) => (
-                      <li key={`${event.timestamp}-${index}`} className={styles.activityItem}>
-                        <span>
-                          <span className={styles.activityActor}>{event.actor}</span>{" "}
-                          {event.event_type.replace(/[._]+/g, " ")}
-                        </span>
-                        <time className={styles.activityTime} dateTime={event.timestamp}>
-                          {when(event.timestamp)}
-                        </time>
-                      </li>
-                    ))}
-                  </ul>
+                {data.activity && (
+                  <div>
+                    <div className={styles.sectionHead}>
+                      <h2 className={styles.sectionTitle}>Recent activity</h2>
+                      {user && hasPermission(user.permissions, "audit.view") && (
+                        <Link href="/admin/audit" className={styles.sectionLink}>View audit log</Link>
+                      )}
+                    </div>
+                    <div className={styles.panel}>
+                      {data.activity.length === 0 ? (
+                        <p className={styles.empty}>No activity has been recorded yet.</p>
+                      ) : (
+                        <ul className={styles.activityList}>
+                          {data.activity.map((event, index) => (
+                            <li key={`${event.timestamp}-${index}`} className={styles.activityItem}>
+                              <span className={`${styles.activityDot} ${styles[eventTone(event.event_type)]}`} aria-hidden="true" />
+                              <span className={styles.activityText}>
+                                <span className={styles.activityActor}>{event.actor}</span>{" "}
+                                {event.event_type.replace(/[._]+/g, " ")}
+                              </span>
+                              <time className={styles.activityTime} dateTime={event.timestamp}>{when(event.timestamp)}</time>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
             </section>

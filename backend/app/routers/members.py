@@ -795,12 +795,14 @@ def get_member_photo(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Serve the profile photo bytes to an authorized viewer only: the
-    member themselves, or an admin holding member.view (the same code the
-    member directory needs, so photo visibility never exceeds record
-    visibility). The blob URL stays server-side; the browser gets pixels.
+    """Serve photo bytes to the linked user or an admin with member.view.
+    This lets a cooperative member who also has an admin account inspect
+    their own photo without exposing the member directory. The blob URL
+    stays server-side; the browser gets pixels.
     """
-    is_self = current_user.role == models.UserRole.MEMBER and current_user.member_id == member_id
+    # A linked admin may inspect their own cooperative identity/photo even
+    # when they do not have directory-wide member.view permission.
+    is_self = current_user.member_id == member_id
     if not is_self and not user_has_permission(db, current_user, "member.view"):
         raise HTTPException(
             status_code=403,

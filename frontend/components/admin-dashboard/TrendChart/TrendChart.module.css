@@ -1,9 +1,18 @@
 .chart {
   width: 100%;
-  max-width: 760px;
   height: auto;
   display: block;
   margin-inline: auto;
+}
+
+.chartScroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.gridLine {
+  stroke: #e2e8f0;
+  stroke-width: 1;
 }
 
 .axisLabel {

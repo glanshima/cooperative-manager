@@ -714,6 +714,9 @@ class UserOut(BaseModel):
     # Only populated by GET /api/auth/me: the linked member's stored name, so
     # a dashboard can greet the person rather than only their login.
     member_name: Optional[str] = None
+    member_psn: Optional[str] = None
+    member_last_name: Optional[str] = None
+    member_has_photo: bool = False
     must_change_password: bool
     is_active: bool
     account_status: AccountStatus
@@ -2149,6 +2152,13 @@ class DashboardTrendOut(BaseModel):
     repayments: Optional[List[Decimal]] = None
 
 
+class DashboardCashflowOut(BaseModel):
+    granularity: str
+    labels: List[str]
+    savings: Optional[List[Decimal]] = None
+    repayments: Optional[List[Decimal]] = None
+
+
 class AdminDashboardOut(BaseModel):
     period: DashboardPeriodOut
     members: Optional[DashboardMembersOut] = None
@@ -2160,3 +2170,4 @@ class AdminDashboardOut(BaseModel):
     queues: List[DashboardQueueOut]
     activity: Optional[List[DashboardActivityOut]] = None
     trend: Optional[DashboardTrendOut] = None
+    cashflow: Optional[DashboardCashflowOut] = None

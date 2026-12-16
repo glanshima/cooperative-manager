@@ -394,11 +394,23 @@ def get_me(
     out = schemas.UserOut.model_validate(current_user)
     update: dict = {"permissions": user_permission_codes(db, current_user)}
     if current_user.member_id:
-        update["member_name"] = (
-            db.query(models.Member.name)
+        member = (
+            db.query(
+                models.Member.name,
+                models.Member.psn,
+                models.Member.last_name,
+                models.Member.photo_url.isnot(None),
+            )
             .filter(models.Member.id == current_user.member_id)
-            .scalar()
+            .first()
         )
+        if member:
+            update.update(
+                member_name=member[0],
+                member_psn=member[1],
+                member_last_name=member[2],
+                member_has_photo=member[3],
+            )
     return out.model_copy(update=update)
 
 

@@ -3,7 +3,12 @@ import { apiFetch } from "./client";
 // Figures arrive as Decimal-as-string, matching every other money field in
 // the app. A section is `null` when the account may not see it -- that is a
 // permission/module answer, never "zero".
-export type DashboardPeriodKey = "this_month" | "last_month" | "this_year" | "last_year";
+export type DashboardPeriodKey =
+  | "this_month"
+  | "last_month"
+  | "last_six_months"
+  | "this_year"
+  | "last_year";
 
 export interface DashboardPeriod {
   key: DashboardPeriodKey;
@@ -86,6 +91,13 @@ export interface DashboardTrend {
   repayments: string[] | null;
 }
 
+export interface DashboardCashflow {
+  granularity: "week" | "month" | "quarter";
+  labels: string[];
+  savings: string[] | null;
+  repayments: string[] | null;
+}
+
 export interface AdminDashboard {
   period: DashboardPeriod;
   members: DashboardMembers | null;
@@ -97,6 +109,7 @@ export interface AdminDashboard {
   queues: DashboardQueue[];
   activity: DashboardActivity[] | null;
   trend: DashboardTrend | null;
+  cashflow?: DashboardCashflow | null;
 }
 
 export function getAdminDashboard(period: DashboardPeriodKey): Promise<AdminDashboard> {

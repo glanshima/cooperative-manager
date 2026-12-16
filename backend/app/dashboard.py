@@ -19,10 +19,11 @@ from . import cashbook, models
 ZERO = Decimal("0")
 CENT = Decimal("0.01")
 
-PERIOD_KEYS = ("this_month", "last_month", "this_year", "last_year")
+PERIOD_KEYS = ("this_month", "last_month", "last_six_months", "this_year", "last_year")
 PERIOD_LABELS = {
     "this_month": "This month",
     "last_month": "Last month",
+    "last_six_months": "Last 6 months",
     "this_year": "This year",
     "last_year": "Last year",
 }
@@ -58,6 +59,9 @@ def resolve_period(key: str, today: date, fiscal_start_month: int):
     elif key == "last_month":
         end = _month_start(today) - timedelta(days=1)
         start = _month_start(end)
+    elif key == "last_six_months":
+        start = _add_months(_month_start(today), -5)
+        end = today
     elif key == "this_year":
         start, end = _fiscal_start(today, fiscal_start_month), today
     elif key == "last_year":
@@ -541,6 +545,104 @@ def _trend(db: Session, today: date, permissions: Set[str]) -> Optional[dict]:
     }
 
 
+def _cashflow_buckets(key: str, start: date, end: date):
+    """Return chart bucket ranges as inclusive-start/exclusive-end dates."""
+    buckets = []
+    if key in ("this_month", "last_month"):
+        # Use seven-day slices within the selected calendar month. A fifth
+        # bucket is included when the month has days 29–31.
+        bucket_start = start
+        index = 1
+        while bucket_start <= end:
+            bucket_end = min(bucket_start + timedelta(days=7), _add_months(start, 1))
+            buckets.append((bucket_start, bucket_end, f"Wk {index}"))
+            bucket_start = bucket_end
+            index += 1
+        return buckets, "week"
+
+    if key == "last_six_months":
+        bucket_start = _month_start(start)
+        for index in range(6):
+            current_start = _add_months(bucket_start, index)
+            next_start = _add_months(bucket_start, index + 1)
+            buckets.append((current_start, next_start, current_start.strftime("%b '%y")))
+        return buckets, "month"
+
+    # Year views follow the configured fiscal year, split into four
+    # consecutive quarters even when the fiscal year starts outside January.
+    for index in range(4):
+        quarter_start = _add_months(start, index * 3)
+        quarter_end = _add_months(start, (index + 1) * 3)
+        buckets.append((quarter_start, quarter_end, f"Q{index + 1}"))
+    return buckets, "quarter"
+
+
+def _cashflow_series(
+    db: Session,
+    date_column,
+    amount_column,
+    start: date,
+    end: date,
+    buckets,
+    filters=(),
+):
+    values = [ZERO for _ in buckets]
+    start_at, end_at = _day_bounds(start, end)
+    by_day = func.date_trunc("day", date_column)
+    query = db.query(by_day, func.coalesce(func.sum(amount_column), 0)).filter(
+        date_column >= start_at, date_column < end_at, *filters
+    )
+    rows = query.group_by(by_day).all()
+    for timestamp, amount in rows:
+        day = timestamp.date() if hasattr(timestamp, "date") else timestamp
+        for index, (bucket_start, bucket_end, _) in enumerate(buckets):
+            if bucket_start <= day < bucket_end:
+                values[index] += Decimal(amount or 0)
+                break
+    return [str(_money(value)) for value in values]
+
+
+def _cashflow(db: Session, start: date, end: date, key: str, permissions: Set[str]):
+    show_savings = "savings.view" in permissions
+    show_repayments = "repayment.view" in permissions
+    if not show_savings and not show_repayments:
+        return None
+
+    buckets, granularity = _cashflow_buckets(key, start, end)
+    savings = None
+    if show_savings:
+        savings = _cashflow_series(
+            db,
+            models.SavingsEntry.posted_at,
+            models.SavingsEntry.amount,
+            start,
+            end,
+            buckets,
+            (models.SavingsEntry.entry_type == models.SavingsEntryType.CONTRIBUTION,),
+        )
+
+    repayments = None
+    if show_repayments:
+        repayments = _cashflow_series(
+            db,
+            models.LoanRepayment.verified_at,
+            models.LoanRepayment.amount_claimed,
+            start,
+            end,
+            buckets,
+            (
+                models.LoanRepayment.status == models.RepaymentVerificationStatus.VERIFIED,
+            ),
+        )
+
+    return {
+        "granularity": granularity,
+        "labels": [label for _, _, label in buckets],
+        "savings": savings,
+        "repayments": repayments,
+    }
+
+
 def build_dashboard(
     db: Session,
     permissions: List[str],
@@ -586,4 +688,5 @@ def build_dashboard(
         "queues": _queues(db, perms, today),
         "activity": _activity(db) if "audit.view" in perms else None,
         "trend": _trend(db, today, perms),
+        "cashflow": _cashflow(db, start, end, period_key, perms),
     }

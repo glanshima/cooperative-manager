@@ -10,7 +10,10 @@ router = APIRouter(prefix="/api/admin/dashboard", tags=["admin-dashboard"])
 
 @router.get("", response_model=schemas.AdminDashboardOut)
 def get_admin_dashboard(
-    period: str = Query("this_month", pattern="^(this_month|last_month|this_year|last_year)$"),
+    period: str = Query(
+        "this_month",
+        pattern="^(this_month|last_month|last_six_months|this_year|last_year)$",
+    ),
     current_user: models.User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):

@@ -52,10 +52,11 @@ function loginStatusLabel(member: Member): string {
 function CopyButton({ label, value }: { label: string; value?: string | null }) {
   const [copied, setCopied] = useState(false);
   if (!value?.trim()) return null;
+  const copyValue = value;
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(value);
+      await navigator.clipboard.writeText(copyValue);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1400);
     } catch {

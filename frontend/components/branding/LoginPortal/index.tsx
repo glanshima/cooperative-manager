@@ -40,7 +40,7 @@ export default function LoginPortal({ mode = "login" }: LoginPortalProps) {
   const [recoverySubmitting, setRecoverySubmitting] = useState(false);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
-  const { branding } = useBranding();
+  const { branding, loaded: brandingLoaded } = useBranding();
 
   useEffect(() => {
     if (!sessionLoading && user) {
@@ -58,7 +58,7 @@ export default function LoginPortal({ mode = "login" }: LoginPortalProps) {
   const portalSubtitle =
     branding.portal_subtitle || "Member & Administrative Management Portal";
   const showAnnouncement =
-    Boolean(
+    brandingLoaded && Boolean(
       branding.portal_announcement_enabled &&
         branding.portal_announcement_title?.trim() &&
         branding.portal_announcement_body?.trim()

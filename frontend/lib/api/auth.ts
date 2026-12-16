@@ -30,6 +30,9 @@ export interface CurrentUser {
   member_id?: string | null;
   // Present on GET /api/auth/me when the account is linked to a member record.
   member_name?: string | null;
+  member_psn?: string | null;
+  member_last_name?: string | null;
+  member_has_photo?: boolean;
   must_change_password: boolean;
   is_active: boolean;
   account_status: AccountStatus;
