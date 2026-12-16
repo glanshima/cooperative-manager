@@ -411,6 +411,25 @@ def get_me(
                 member_last_name=member[2],
                 member_has_photo=member[3],
             )
+    elif current_user.role == models.UserRole.ADMIN:
+        profile = db.query(models.AdminProfile).filter(models.AdminProfile.user_id == current_user.id).first()
+        contact = db.query(models.AdminContact).filter(models.AdminContact.user_id == current_user.id).first()
+        if profile:
+            update.update(
+                admin_profile_name=f"{profile.last_name}, {profile.first_name} {profile.other_names or ''}".strip(),
+                admin_profile_last_name=profile.last_name, admin_profile_email=profile.email,
+                admin_profile_phone=profile.phone, admin_profile_address=profile.address,
+                admin_profile_has_photo=bool(profile.photo_url),
+            )
+        if contact:
+            update.update(
+                admin_contact_type=contact.contact_type, admin_contact_name=contact.name,
+                admin_contact_email=contact.email, admin_contact_phone=contact.phone,
+                admin_contact_is_member=contact.is_cooperative_member,
+                admin_contact_member_id=contact.related_member_id,
+                admin_contact_consent_status=contact.consent_status,
+                admin_contact_consent_delivery_status=contact.consent_delivery_status,
+            )
     return out.model_copy(update=update)
 
 
@@ -635,6 +654,10 @@ def _resolve_user_and_email_for_recovery(db: Session, identifier: str):
         )
         if member:
             user = member.get_member_login_user(db) or member.get_admin_login_user(db)
+        if not user:
+            profile = db.query(models.AdminProfile).filter(models.AdminProfile.email.ilike(clean_id)).first()
+            if profile:
+                user = db.query(models.User).filter(models.User.id == profile.user_id).first()
 
     # 3. If not found, check Member.psn
     if not user:
@@ -660,6 +683,11 @@ def _resolve_user_and_email_for_recovery(db: Session, identifier: str):
     elif "@" in user.username:
         email = user.username
         name = user.username
+    elif user.role == models.UserRole.ADMIN:
+        profile = db.query(models.AdminProfile).filter(models.AdminProfile.user_id == user.id).first()
+        if profile:
+            email = profile.email
+            name = f"{profile.last_name}, {profile.first_name} {profile.other_names or ''}".strip()
 
     return user, email, name
 

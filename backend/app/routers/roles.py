@@ -53,6 +53,11 @@ def list_roles(
     render 'assign role' pickers); only admin.role_manage can write."""
     if current_user.role != models.UserRole.ADMIN:
         raise HTTPException(status_code=403, detail="Admin access required")
+    if db.query(models.AdminContact).filter(
+        models.AdminContact.user_id == current_user.id,
+        models.AdminContact.consent_status == "pending",
+    ).first():
+        raise HTTPException(status_code=403, detail="Administrator privileges are limited until the listed contact gives consent.")
     roles = db.query(models.Role).order_by(models.Role.name).all()
     return [_to_role_out(r) for r in roles]
 

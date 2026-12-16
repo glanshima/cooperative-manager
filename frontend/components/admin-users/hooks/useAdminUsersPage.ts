@@ -6,6 +6,7 @@ import {
   createAdminUser,
   updateAdminUserStatus,
   updateAdminUserMemberLink,
+  resendAdminContactConsent,
   resetAdminUserPassword,
   listUserAssignments,
   assignRole,
@@ -23,6 +24,7 @@ import {
 } from "@/lib/api";
 
 import { describeMember } from "../utils";
+import { readImageAsBase64 } from "@/lib/readImageAsBase64";
 
 export function useAdminUsersPage(authLoading: boolean, logout: () => void) {
   const [users, setUsers] = useState<CurrentUser[]>([]);
@@ -53,6 +55,13 @@ export function useAdminUsersPage(authLoading: boolean, logout: () => void) {
   const [newUserMemberQuery, setNewUserMemberQuery] = useState("");
   const [newUserMemberResults, setNewUserMemberResults] = useState<Member[]>([]);
   const [newUserSelectedMember, setNewUserSelectedMember] = useState<Member | null>(null);
+  const [newUserIsMember, setNewUserIsMember] = useState(true);
+  const [newUserProfile, setNewUserProfile] = useState({ first_name: "", last_name: "", other_names: "", email: "", phone: "", address: "" });
+  const [newUserPhoto, setNewUserPhoto] = useState<{ contentType: string; base64: string } | null>(null);
+  const [newContact, setNewContact] = useState({ type: "next_of_kin" as "next_of_kin" | "guarantor", isMember: false, name: "", email: "", phone: "", address: "" });
+  const [newContactMember, setNewContactMember] = useState<Member | null>(null);
+  const [newContactQuery, setNewContactQuery] = useState("");
+  const [newContactResults, setNewContactResults] = useState<Member[]>([]);
 
   // Which admin's member-link dialog is open -- link OR change, same dialog.
   const [linkDialogUserId, setLinkDialogUserId] = useState<string | null>(null);
@@ -135,36 +144,18 @@ export function useAdminUsersPage(authLoading: boolean, logout: () => void) {
     e.preventDefault();
     const seq = beginAction();
     try {
-      const user = await createAdminUser({ username: newUsername, password: newPassword });
-
-      // Linking is a SEPARATE call to the SAME authoritative member-link
-      // endpoint used everywhere else. If this second step fails, the admin
-      // account was still created -- say so plainly rather than leaving an
-      // ambiguous "did it work?" state.
-      if (newUserSelectedMember) {
-        try {
-          await updateAdminUserMemberLink(user.id, newUserSelectedMember.id, "Linked at creation");
-        } catch (linkErr: any) {
-          if (!isCurrentAction(seq)) return;
-          setActionError(
-            `Admin "${user.username}" was created, but linking to ${describeMember(
-              newUserSelectedMember
-            )} failed: ${linkErr.message}. You can link them manually below.`
-          );
-          setNewUsername("");
-          setNewPassword("");
-          setNewUserSelectedMember(null);
-          setNewUserMemberQuery("");
-          setNewUserMemberResults([]);
-          await refresh();
-          return;
-        }
-      }
+      const user = await createAdminUser({
+        username: newUsername, password: newPassword, is_cooperative_member: newUserIsMember,
+        ...(newUserIsMember ? { member_id: newUserSelectedMember?.id } : { ...newUserProfile, photo_content_type: newUserPhoto?.contentType, photo_image_base64: newUserPhoto?.base64 }),
+        ...(!newUserIsMember ? { contact_type: newContact.type, contact_is_cooperative_member: newContact.isMember,
+          ...(newContact.isMember ? { contact_member_id: newContactMember?.id } : { contact_name: newContact.name, contact_email: newContact.email, contact_phone: newContact.phone, contact_address: newContact.address }) } : {}),
+      });
 
       if (!isCurrentAction(seq)) return;
       setSuccess(
         `Created admin "${user.username}"${
-          newUserSelectedMember ? ` and linked to ${describeMember(newUserSelectedMember)}` : ""
+          newUserIsMember && newUserSelectedMember ? ` and linked to ${describeMember(newUserSelectedMember)}` :
+          !newUserIsMember ? "; external contact consent is pending and permissions are restricted" : ""
         }.`
       );
       setNewUsername("");
@@ -172,6 +163,8 @@ export function useAdminUsersPage(authLoading: boolean, logout: () => void) {
       setNewUserSelectedMember(null);
       setNewUserMemberQuery("");
       setNewUserMemberResults([]);
+      setNewUserIsMember(true); setNewUserProfile({ first_name: "", last_name: "", other_names: "", email: "", phone: "", address: "" }); setNewUserPhoto(null);
+      setNewContactMember(null); setNewContactQuery(""); setNewContactResults([]); setNewContact({ type: "next_of_kin", isMember: false, name: "", email: "", phone: "", address: "" });
       await refresh();
     } catch (e: any) {
       if (!isCurrentAction(seq)) return;
@@ -186,6 +179,19 @@ export function useAdminUsersPage(authLoading: boolean, logout: () => void) {
       await updateAdminUserStatus(user.id, status, reason);
       if (!isCurrentAction(seq)) return;
       setSuccess(`Updated ${user.username}'s status to ${status}.`);
+      await refresh();
+    } catch (e: any) {
+      if (!isCurrentAction(seq)) return;
+      setActionError(e.message);
+    }
+  }
+
+  async function handleResendContactConsent(user: CurrentUser) {
+    const seq = beginAction();
+    try {
+      const result = await resendAdminContactConsent(user.id);
+      if (!isCurrentAction(seq)) return;
+      setSuccess(`Consent request ${result.delivery_status === "sent" ? "sent" : `could not be delivered (${result.delivery_status})`}.`);
       await refresh();
     } catch (e: any) {
       if (!isCurrentAction(seq)) return;
@@ -332,6 +338,11 @@ export function useAdminUsersPage(authLoading: boolean, logout: () => void) {
       setUsername: setNewUsername,
       setPassword: setNewPassword,
       submit: handleCreate,
+      isMember: newUserIsMember, setIsMember: setNewUserIsMember,
+      profile: newUserProfile, setProfile: (key: keyof typeof newUserProfile, value: string) => setNewUserProfile((p) => ({ ...p, [key]: value })),
+      setPhoto: async (file: File) => setNewUserPhoto({ contentType: file.type, base64: await readImageAsBase64(file) }),
+      photoReady: Boolean(newUserPhoto),
+      contact: { ...newContact, set: (key: keyof typeof newContact, value: any) => setNewContact((c) => ({ ...c, [key]: value })), member: { query: newContactQuery, results: newContactResults, selected: newContactMember, setQuery: setNewContactQuery, search: () => searchMembersFor(newContactQuery, setNewContactResults), select: setNewContactMember, clear: () => setNewContactMember(null) } },
       member: {
         query: newUserMemberQuery,
         results: newUserMemberResults,
@@ -372,6 +383,7 @@ export function useAdminUsersPage(authLoading: boolean, logout: () => void) {
       },
       onToggleExpand: toggleExpand,
       onStatusChange: handleStatusChange,
+      onResendContactConsent: handleResendContactConsent,
       onUnlink: handleUnlink,
       onRoleAssign: handleAssignRole,
       onRoleRevoke: handleRevoke,

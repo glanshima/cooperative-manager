@@ -13,6 +13,12 @@ export async function createAdminUser(input: {
   username: string;
   password: string;
   account_status?: AccountStatus;
+  is_cooperative_member: boolean;
+  member_id?: string;
+  first_name?: string; last_name?: string; other_names?: string; email?: string; phone?: string; address?: string;
+  photo_content_type?: string; photo_image_base64?: string;
+  contact_type?: "next_of_kin" | "guarantor"; contact_is_cooperative_member?: boolean; contact_member_id?: string;
+  contact_name?: string; contact_email?: string; contact_phone?: string; contact_address?: string;
 }): Promise<CurrentUser> {
   return apiFetch<CurrentUser>("/api/admin/users", { method: "POST", body: input });
 }
@@ -37,6 +43,10 @@ export async function updateAdminUserMemberLink(
     method: "PATCH",
     body: { member_id: memberId, reason: reason ?? null },
   });
+}
+
+export async function resendAdminContactConsent(userId: string): Promise<{ consent_status: string; delivery_status: string }> {
+  return apiFetch(`/api/admin/users/${userId}/contact-consent/resend`, { method: "POST" });
 }
 
 export async function resetAdminUserPassword(

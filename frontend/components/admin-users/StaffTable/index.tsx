@@ -22,9 +22,11 @@ export default function StaffTable({
         <thead>
           <tr style={{ textAlign: "left", borderBottom: "1px solid #ccc" }}>
             <th style={{ padding: 8 }}>Username</th>
+            <th style={{ padding: 8 }}>Identity</th>
             <th style={{ padding: 8 }}>Status</th>
             <th style={{ padding: 8 }}>Super Admin</th>
             <th style={{ padding: 8 }}>Linked Member</th>
+            <th style={{ padding: 8 }}>Contact consent</th>
             <th style={{ padding: 8 }}>Last login</th>
             <th style={{ padding: 8 }}></th>
           </tr>
@@ -36,6 +38,7 @@ export default function StaffTable({
               <Fragment key={u.id}>
                 <tr style={{ borderBottom: "1px solid #eee" }}>
                   <td style={{ padding: 8 }}>{u.username}</td>
+                  <td style={{ padding: 8 }}>{u.member_id ? linkedMember?.name ?? "Member" : u.admin_profile_name ?? "—"}</td>
                   <td style={{ padding: 8 }}>{u.account_status}</td>
                   <td style={{ padding: 8 }}>{u.is_super_admin ? "Yes" : "No"}</td>
                   <td style={{ padding: 8 }}>
@@ -49,6 +52,7 @@ export default function StaffTable({
                       <em style={{ color: "#888" }}>Not linked</em>
                     )}
                   </td>
+                  <td style={{ padding: 8 }}>{u.admin_contact_consent_status ? `${u.admin_contact_type === "guarantor" ? "Guarantor" : "Next of kin"}: ${u.admin_contact_consent_status}` : "—"}</td>
                   <td style={{ padding: 8 }}>
                     {u.last_login_at ? new Date(u.last_login_at).toLocaleString() : "Never"}
                   </td>
@@ -76,6 +80,9 @@ export default function StaffTable({
                     <button onClick={() => reset.toggle(u.id)}>
                       {reset.userId === u.id ? "Cancel Reset" : "Reset Password"}
                     </button>
+                    {u.admin_contact_consent_status && u.admin_contact_consent_status !== "accepted" && !u.admin_contact_is_member && (
+                      <button onClick={() => table.onResendContactConsent(u)}>Resend consent</button>
+                    )}
                   </td>
                 </tr>
 

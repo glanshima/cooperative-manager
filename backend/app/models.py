@@ -802,6 +802,66 @@ class User(Base):
     )
 
 
+class AdminProfile(Base):
+    """Identity details for an administrator who is not a cooperative member.
+
+    Member-linked administrators read their canonical identity and photo
+    from Member instead, so this row is created only for nonmembers.
+    """
+
+    __tablename__ = "admin_profiles"
+
+    user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    first_name = Column(String(80), nullable=False)
+    last_name = Column(String(80), nullable=False)
+    other_names = Column(String(120), nullable=True)
+    email = Column(String(254), nullable=False)
+    phone = Column(String(40), nullable=False)
+    address = Column(Text, nullable=False)
+    photo_url = Column(String(500), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class AdminContact(Base):
+    """A staff admin's declared next-of-kin/guarantor and consent record."""
+
+    __tablename__ = "admin_contacts"
+    __table_args__ = (
+        UniqueConstraint("user_id", name="uq_admin_contacts_user"),
+        Index("ix_admin_contacts_related_member_id", "related_member_id"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    contact_type = Column(String(24), nullable=False)
+    is_cooperative_member = Column(Boolean, nullable=False, default=False)
+    related_member_id = Column(
+        UUID(as_uuid=True), ForeignKey("members.id", ondelete="SET NULL"), nullable=True
+    )
+    # A small snapshot keeps contact information available if a linked
+    # member record is later removed or its contact details change.
+    name = Column(String(180), nullable=False)
+    email = Column(String(254), nullable=True)
+    phone = Column(String(40), nullable=True)
+    address = Column(Text, nullable=True)
+    consent_status = Column(String(24), nullable=False, default="not_required")
+    consent_token_hash = Column(String(64), nullable=True, index=True)
+    consent_expires_at = Column(DateTime, nullable=True)
+    consent_accepted_at = Column(DateTime, nullable=True)
+    consent_delivery_status = Column(String(24), nullable=True)
+    consent_delivery_message_id = Column(String(200), nullable=True)
+    consent_delivery_detail = Column(String(200), nullable=True)
+    consent_sent_at = Column(DateTime, nullable=True)
+    created_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
 # ---------------------------------------------------------------------------
 # Office / Role / Permission (Phase 1, Sections 8-9)
 #

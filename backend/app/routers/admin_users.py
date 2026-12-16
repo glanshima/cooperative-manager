@@ -6,19 +6,46 @@ routers/auth.py's create-member-login (which provisions a login for an
 existing Member and is left untouched for backward compatibility).
 """
 import uuid
+import base64
+import hashlib
+import html
+import secrets
+from datetime import datetime, timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .. import models, schemas, audit_service, notification_service
+from .. import models, schemas, audit_service, notification_service, blob_storage, profile_photo
 from ..account_lifecycle import set_account_status, validate_password_strength
 from ..auth import hash_password
 from ..database import get_db
-from ..deps import get_current_user, require_permission
+from ..deps import require_permission
+from ..email_utils import send_email
 
 router = APIRouter(prefix="/api/admin/users", tags=["admin-users"])
+
+
+def _attach_admin_details(db: Session, users):
+    user_list = users if isinstance(users, list) else [users]
+    ids = [u.id for u in user_list]
+    profiles = {p.user_id: p for p in db.query(models.AdminProfile).filter(models.AdminProfile.user_id.in_(ids)).all()} if ids else {}
+    contacts = {c.user_id: c for c in db.query(models.AdminContact).filter(models.AdminContact.user_id.in_(ids)).all()} if ids else {}
+    for user in user_list:
+        profile, contact = profiles.get(user.id), contacts.get(user.id)
+        if profile:
+            user.admin_profile_name = f"{profile.last_name}, {profile.first_name} {profile.other_names or ''}".strip()
+            user.admin_profile_last_name = profile.last_name
+            user.admin_profile_email, user.admin_profile_phone, user.admin_profile_address = profile.email, profile.phone, profile.address
+            user.admin_profile_has_photo = bool(profile.photo_url)
+        if contact:
+            user.admin_contact_type, user.admin_contact_name = contact.contact_type, contact.name
+            user.admin_contact_email, user.admin_contact_phone = contact.email, contact.phone
+            user.admin_contact_is_member, user.admin_contact_member_id = contact.is_cooperative_member, contact.related_member_id
+            user.admin_contact_consent_status = contact.consent_status
+            user.admin_contact_consent_delivery_status = contact.consent_delivery_status
+    return users
 
 
 @router.get("", response_model=List[schemas.UserOut])
@@ -26,12 +53,13 @@ def list_admin_users(
     current_user: models.User = Depends(require_permission("admin.user_manage")),
     db: Session = Depends(get_db),
 ):
-    return (
+    users = (
         db.query(models.User)
         .filter(models.User.role == models.UserRole.ADMIN)
         .order_by(models.User.username)
         .all()
     )
+    return _attach_admin_details(db, users)
 
 
 @router.post("", response_model=schemas.UserOut, status_code=201)
@@ -49,6 +77,31 @@ def create_admin_user(
     if error:
         raise HTTPException(status_code=400, detail=error)
 
+    member = None
+    contact_member = None
+    if payload.is_cooperative_member:
+        member = db.query(models.Member).filter(models.Member.id == payload.member_id).first()
+        if not member:
+            raise HTTPException(status_code=404, detail="Selected cooperative member was not found")
+        if db.query(models.User).filter(models.User.role == models.UserRole.ADMIN, models.User.member_id == member.id).first():
+            raise HTTPException(status_code=409, detail="This member is already linked to an admin account")
+    if payload.contact_is_cooperative_member and payload.contact_member_id:
+        contact_member = db.query(models.Member).filter(models.Member.id == payload.contact_member_id).first()
+        if not contact_member:
+            raise HTTPException(status_code=404, detail="Selected next-of-kin/guarantor member was not found")
+
+    photo_url = None
+    if not payload.is_cooperative_member:
+        try:
+            raw = base64.b64decode(payload.photo_image_base64, validate=True)
+            data, content_type, extension = profile_photo.prepare_photo(raw, payload.photo_content_type)
+            blob = blob_storage.upload_blob(f"admin-profiles/{uuid.uuid4()}.{extension}", data, content_type)
+            photo_url = blob["url"]
+        except (ValueError, profile_photo.PhotoRejected) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="Could not store the administrator photograph") from exc
+
     user = models.User(
         username=payload.username,
         password_hash=hash_password(payload.password),
@@ -57,10 +110,63 @@ def create_admin_user(
         account_status=payload.account_status,
         is_active=payload.account_status == models.AccountStatus.ACTIVE,
         is_super_admin=False,
+        member_id=member.id if member else None,
     )
     db.add(user)
-    db.commit()
+    try:
+        db.flush()
+        if not member:
+            db.add(models.AdminProfile(
+                user_id=user.id, first_name=payload.first_name, last_name=payload.last_name,
+                other_names=payload.other_names, email=payload.email, phone=payload.phone,
+                address=payload.address, photo_url=photo_url,
+            ))
+        if payload.contact_type:
+            contact_name = contact_member.name if contact_member else payload.contact_name
+            contact_email = contact_member.email if contact_member else payload.contact_email
+            contact_phone = contact_member.phone if contact_member else payload.contact_phone
+            pending = not payload.contact_is_cooperative_member
+            raw_token = secrets.token_urlsafe(40) if pending else None
+            contact = models.AdminContact(
+                user_id=user.id, contact_type=payload.contact_type,
+                is_cooperative_member=payload.contact_is_cooperative_member,
+                related_member_id=contact_member.id if contact_member else None,
+                name=contact_name, email=contact_email, phone=contact_phone,
+                address=payload.contact_address, consent_status="pending" if pending else "not_required",
+                consent_token_hash=hashlib.sha256(raw_token.encode()).hexdigest() if raw_token else None,
+                consent_expires_at=datetime.utcnow() + timedelta(days=14) if raw_token else None,
+                created_by_user_id=current_user.id,
+            )
+            db.add(contact)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if photo_url: blob_storage.delete_blob(photo_url)
+        raise HTTPException(status_code=409, detail="Username or member link is already in use")
+    except Exception:
+        db.rollback()
+        if photo_url: blob_storage.delete_blob(photo_url)
+        raise
     db.refresh(user)
+
+    if payload.contact_type and not payload.contact_is_cooperative_member:
+        from ..routers.auth import APP_URL
+        url = f"{APP_URL.rstrip('/')}/admin-contact-consent?token={raw_token}"
+        safe_url = html.escape(url, quote=True)
+        safe_admin = html.escape((f"{payload.last_name}, {payload.first_name} {payload.other_names or ''}").strip())
+        safe_contact = html.escape(payload.contact_name or "")
+        kind = "next of kin" if payload.contact_type == "next_of_kin" else "guarantor"
+        result = send_email(
+            payload.contact_email,
+            "Consent requested for cooperative administrator registration",
+            f"<p>Dear {safe_contact},</p><p>{safe_admin} has listed you as their {kind}. Your consent is required.</p><p><a href=\"{safe_url}\">Review and give consent</a></p><p>This link expires in 14 days.</p>",
+        )
+        contact = db.query(models.AdminContact).filter(models.AdminContact.user_id == user.id).first()
+        contact.consent_delivery_status = result.status
+        contact.consent_delivery_message_id = result.message_id
+        contact.consent_delivery_detail = result.detail
+        contact.consent_sent_at = datetime.utcnow() if result.ok else None
+        db.commit()
 
     audit_service.log_event(
         db,
@@ -69,10 +175,77 @@ def create_admin_user(
         action="create",
         entity_type="user",
         entity_id=str(user.id),
-        new_values={"username": user.username, "account_status": user.account_status.value},
+        new_values={"username": user.username, "account_status": user.account_status.value, "member_id": str(user.member_id) if user.member_id else None, "nonmember_profile": not bool(member)},
         request=request,
     )
-    return user
+    return _attach_admin_details(db, user)
+
+
+@router.get("/contact-consent", response_model=schemas.AdminContactConsentView)
+def view_admin_contact_consent(token: str, db: Session = Depends(get_db)):
+    digest = __import__("hashlib").sha256(token.encode()).hexdigest()
+    contact = db.query(models.AdminContact).filter(models.AdminContact.consent_token_hash == digest).first()
+    if not contact:
+        raise HTTPException(status_code=404, detail="Consent link is invalid or has already been used")
+    status = contact.consent_status
+    if status == "pending" and contact.consent_expires_at and contact.consent_expires_at < datetime.utcnow():
+        status = "expired"
+    profile = db.query(models.AdminProfile).filter(models.AdminProfile.user_id == contact.user_id).first()
+    member = db.query(models.Member).filter(models.Member.id == contact.related_member_id).first() if contact.related_member_id else None
+    admin_name = profile and f"{profile.last_name}, {profile.first_name} {profile.other_names or ''}" or (member.name if member else "Cooperative administrator")
+    return {"status": status, "admin_name": admin_name.strip(), "contact_name": contact.name, "contact_type": contact.contact_type, "expires_at": contact.consent_expires_at}
+
+
+@router.post("/contact-consent")
+def accept_admin_contact_consent(payload: schemas.AdminContactConsentAccept, db: Session = Depends(get_db)):
+    digest = __import__("hashlib").sha256(payload.token.encode()).hexdigest()
+    contact = db.query(models.AdminContact).filter(models.AdminContact.consent_token_hash == digest).with_for_update().first()
+    if not contact or contact.consent_status != "pending":
+        raise HTTPException(status_code=404, detail="Consent link is invalid or has already been used")
+    if contact.consent_expires_at and contact.consent_expires_at < datetime.utcnow():
+        contact.consent_status = "expired"
+        db.commit()
+        raise HTTPException(status_code=410, detail="This consent link has expired")
+    contact.consent_status = "accepted"
+    contact.consent_accepted_at = datetime.utcnow()
+    contact.consent_token_hash = None
+    db.commit()
+    return {"message": "Consent recorded. The administrator's account is now eligible for assigned permissions."}
+
+
+@router.post("/{user_id}/contact-consent/resend")
+def resend_admin_contact_consent(
+    user_id: uuid.UUID,
+    current_user: models.User = Depends(require_permission("admin.user_manage")),
+    db: Session = Depends(get_db),
+):
+    user = db.query(models.User).filter(models.User.id == user_id, models.User.role == models.UserRole.ADMIN).first()
+    contact = db.query(models.AdminContact).filter(models.AdminContact.user_id == user_id).first()
+    profile = db.query(models.AdminProfile).filter(models.AdminProfile.user_id == user_id).first()
+    if not user or not contact or contact.is_cooperative_member:
+        raise HTTPException(status_code=404, detail="External next-of-kin or guarantor record not found")
+    if contact.consent_status == "accepted":
+        raise HTTPException(status_code=409, detail="Consent has already been recorded")
+    raw_token = secrets.token_urlsafe(40)
+    contact.consent_status = "pending"
+    contact.consent_token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    contact.consent_expires_at = datetime.utcnow() + timedelta(days=14)
+    contact.consent_delivery_status = "sending"
+    db.commit()
+    from ..routers.auth import APP_URL
+    url = html.escape(f"{APP_URL.rstrip('/')}/admin-contact-consent?token={raw_token}", quote=True)
+    admin_name = profile and f"{profile.last_name}, {profile.first_name} {profile.other_names or ''}".strip() or user.username
+    kind = "next of kin" if contact.contact_type == "next_of_kin" else "guarantor"
+    result = send_email(
+        contact.email or "", "Consent requested for cooperative administrator registration",
+        f"<p>Dear {html.escape(contact.name)},</p><p>{html.escape(admin_name)} has listed you as their {kind}. Your consent is required.</p><p><a href=\"{url}\">Review and give consent</a></p><p>This link expires in 14 days.</p>",
+    )
+    contact.consent_delivery_status = result.status
+    contact.consent_delivery_message_id = result.message_id
+    contact.consent_delivery_detail = result.detail
+    contact.consent_sent_at = datetime.utcnow() if result.ok else None
+    db.commit()
+    return {"consent_status": contact.consent_status, "delivery_status": result.status}
 
 
 @router.patch("/{user_id}/status", response_model=schemas.UserOut)

@@ -2,7 +2,7 @@ import uuid
 import re
 from datetime import datetime, date
 from decimal import Decimal
-from typing import Optional, List
+from typing import Optional, List, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -717,6 +717,20 @@ class UserOut(BaseModel):
     member_psn: Optional[str] = None
     member_last_name: Optional[str] = None
     member_has_photo: bool = False
+    admin_profile_name: Optional[str] = None
+    admin_profile_last_name: Optional[str] = None
+    admin_profile_email: Optional[str] = None
+    admin_profile_phone: Optional[str] = None
+    admin_profile_address: Optional[str] = None
+    admin_profile_has_photo: bool = False
+    admin_contact_type: Optional[str] = None
+    admin_contact_name: Optional[str] = None
+    admin_contact_email: Optional[str] = None
+    admin_contact_phone: Optional[str] = None
+    admin_contact_is_member: Optional[bool] = None
+    admin_contact_member_id: Optional[uuid.UUID] = None
+    admin_contact_consent_status: Optional[str] = None
+    admin_contact_consent_delivery_status: Optional[str] = None
     must_change_password: bool
     is_active: bool
     account_status: AccountStatus
@@ -809,14 +823,90 @@ class UserRoleAssignmentOut(BaseModel):
 
 
 class AdminUserCreate(BaseModel):
-    """Creates a new staff/admin User account (distinct from
-    create-member-login, which provisions a login for an existing
-    Member). New admin accounts start with is_super_admin=False and no
-    role assignments -- an authorized admin.role_manage holder must
-    grant a role for the account to be able to do anything."""
+    """Creates an admin credential plus either a member link or a full
+    nonmember identity and required next-of-kin/guarantor information."""
     username: str
     password: str
     account_status: AccountStatus = AccountStatus.ACTIVE
+    is_cooperative_member: bool
+    member_id: Optional[uuid.UUID] = None
+    first_name: Optional[str] = Field(default=None, max_length=80)
+    last_name: Optional[str] = Field(default=None, max_length=80)
+    other_names: Optional[str] = Field(default=None, max_length=120)
+    email: Optional[str] = Field(default=None, max_length=254)
+    phone: Optional[str] = Field(default=None, max_length=40)
+    address: Optional[str] = Field(default=None, max_length=1000)
+    photo_content_type: Optional[str] = None
+    photo_image_base64: Optional[str] = None
+    contact_type: Optional[Literal["next_of_kin", "guarantor"]] = None
+    contact_is_cooperative_member: bool = False
+    contact_member_id: Optional[uuid.UUID] = None
+    contact_name: Optional[str] = Field(default=None, max_length=180)
+    contact_email: Optional[str] = Field(default=None, max_length=254)
+    contact_phone: Optional[str] = Field(default=None, max_length=40)
+    contact_address: Optional[str] = Field(default=None, max_length=1000)
+
+    _validate_email = field_validator("email", "contact_email")(validation.validate_email_format)
+    _validate_phone = field_validator("phone", "contact_phone")(validation.validate_phone_format)
+    @field_validator("photo_content_type")
+    @classmethod
+    def _validate_admin_photo_type(cls, value):
+        return validation.validate_photo_content_type(value) if value is not None else value
+
+    @field_validator("photo_image_base64")
+    @classmethod
+    def _validate_admin_photo_base64(cls, value):
+        return validation.validate_photo_base64(value) if value is not None else value
+    _normalize_names = field_validator("first_name", "last_name", "other_names", "contact_name")(
+        validation.normalize_name_part
+    )
+
+    @model_validator(mode="after")
+    def _validate_identity_and_contact(self):
+        if self.is_cooperative_member:
+            if self.member_id is None:
+                raise ValueError("Select the cooperative member record to link to this admin account.")
+            if any((self.first_name, self.last_name, self.email, self.phone, self.address, self.photo_image_base64)):
+                raise ValueError("Member admin identity details must come from the linked member record.")
+        else:
+            if self.member_id is not None:
+                raise ValueError("A nonmember admin cannot be linked to a cooperative member record.")
+            if not all((self.first_name, self.last_name, self.email, self.phone, self.address)):
+                raise ValueError("Nonmember admins require first name, last name, email, phone, and address.")
+            if not self.photo_content_type or not self.photo_image_base64:
+                raise ValueError("Upload a profile photograph for a nonmember admin.")
+
+        contact_supplied = self.contact_type is not None
+        if not self.is_cooperative_member and not contact_supplied:
+            raise ValueError("A nonmember admin must have a next of kin or guarantor.")
+        if not contact_supplied:
+            if self.contact_is_cooperative_member or self.contact_member_id is not None:
+                raise ValueError("Choose a contact type before selecting a linked contact.")
+            return self
+
+        if self.contact_is_cooperative_member:
+            if self.contact_member_id is None:
+                raise ValueError("Select the cooperative member record for the next of kin or guarantor.")
+            if any((self.contact_name, self.contact_email, self.contact_phone)):
+                raise ValueError("Linked contact details must come from the selected member record.")
+        else:
+            if self.contact_member_id is not None:
+                raise ValueError("A nonmember contact cannot have a cooperative member link.")
+            if not all((self.contact_name, self.contact_email, self.contact_phone)):
+                raise ValueError("Enter the contact's full name, email, and phone number.")
+        return self
+
+
+class AdminContactConsentView(BaseModel):
+    status: Literal["pending", "accepted", "expired"]
+    admin_name: str
+    contact_name: str
+    contact_type: Literal["next_of_kin", "guarantor"]
+    expires_at: Optional[datetime] = None
+
+
+class AdminContactConsentAccept(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
 
 
 class AdminUserStatusUpdate(BaseModel):

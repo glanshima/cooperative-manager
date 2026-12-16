@@ -86,6 +86,7 @@ ORDERED_MIGRATIONS = [
     "manual_migration_2026_11_profile_photo.sql",
     "manual_migration_2026_12_login_portal_branding.sql",
     "manual_migration_2026_12_member_photo_self_service.sql",
+    "manual_migration_2026_12_admin_identity_and_contacts.sql",
 ]
 
 # Postgres SQLSTATEs meaning "this object already exists" -- treated as

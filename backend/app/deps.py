@@ -195,9 +195,17 @@ def get_auth_session(request: Request) -> models.AuthSession | None:
     return getattr(request.state, "auth_session", None)
 
 
-def require_admin(current_user: models.User = Depends(get_current_user)) -> models.User:
+def require_admin(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> models.User:
     if current_user.role != models.UserRole.ADMIN:
         raise HTTPException(status_code=403, detail="Admin access required")
+    if db.query(models.AdminContact).filter(
+        models.AdminContact.user_id == current_user.id,
+        models.AdminContact.consent_status == "pending",
+    ).first():
+        raise HTTPException(status_code=403, detail="Administrator privileges are limited until the listed contact gives consent.")
     return current_user
 
 
@@ -226,6 +234,12 @@ def require_password_already_changed(
 def user_has_permission(db: Session, user: models.User, code: str) -> bool:
     if user.role != models.UserRole.ADMIN:
         return False
+    pending_contact = db.query(models.AdminContact).filter(
+        models.AdminContact.user_id == user.id,
+        models.AdminContact.consent_status == "pending",
+    ).first()
+    if pending_contact:
+        return False
     if user.is_super_admin:
         return True
     return (
@@ -253,6 +267,12 @@ def user_permission_codes(db: Session, user: models.User) -> list[str]:
     admins hold the whole catalogue, other admins only what their active
     role assignments grant, members hold nothing."""
     if user.role != models.UserRole.ADMIN:
+        return []
+    pending_contact = db.query(models.AdminContact).filter(
+        models.AdminContact.user_id == user.id,
+        models.AdminContact.consent_status == "pending",
+    ).first()
+    if pending_contact:
         return []
     if user.is_super_admin:
         # The catalogue, not the permissions table: a deployment whose
