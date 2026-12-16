@@ -247,6 +247,7 @@ class NextOfKinMemberSummary(BaseModel):
     psn: str
     name: str
     phone: Optional[str] = None
+    email: Optional[str] = None
     # Workstream H: the Member model's photo_url never leaves the server;
     # the has_photo hybrid property is what projections expose so the
     # avatar component can choose photo vs monogram.
@@ -264,6 +265,7 @@ class MemberOut(MemberBase):
     # The URL itself is never serialized -- photos are delivered only via
     # the authenticated GET /api/members/{id}/photo endpoint.
     has_photo: bool = False
+    self_photo_upload_used: bool = False
 
     membership_exit_date: Optional[date] = None
     membership_exit_reason: Optional[str] = None

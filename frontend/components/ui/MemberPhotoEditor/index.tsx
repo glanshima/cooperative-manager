@@ -7,7 +7,6 @@ import StatusMessage from "@/components/ui/StatusMessage";
 import MemberAvatar from "@/components/ui/MemberAvatar";
 import {
   deleteMemberPhoto,
-  deleteMyPhoto,
   uploadMemberPhoto,
   uploadMyPhoto,
 } from "@/lib/api/members";
@@ -27,17 +26,22 @@ export default function MemberPhotoEditor({
   member,
   scope,
   size = 64,
+  compact = false,
+  showPreview = true,
   onUpdated,
 }: {
   member: Pick<Member, "id" | "name" | "has_photo"> &
-    Partial<Pick<Member, "last_name">>;
+    Partial<Pick<Member, "last_name" | "self_photo_upload_used">>;
   scope: "self" | "admin";
   size?: number;
+  compact?: boolean;
+  showPreview?: boolean;
   onUpdated?: (updated: Member) => void;
 }) {
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: "error" | "success"; text: string } | null>(
     null
   );
@@ -112,9 +116,9 @@ export default function MemberPhotoEditor({
     setBusy(true);
     setFeedback(null);
     try {
-      const updated =
-        scope === "self" ? await deleteMyPhoto() : await deleteMemberPhoto(member.id);
+      const updated = await deleteMemberPhoto(member.id);
       clearPicker();
+      setConfirmRemove(false);
       onUpdated?.(updated);
       setFeedback({ tone: "success", text: "Profile photo removed. The monogram is shown instead." });
     } catch (e: any) {
@@ -124,29 +128,68 @@ export default function MemberPhotoEditor({
     }
   }
 
+  const selfUploadLocked =
+    scope === "self" && (Boolean(member.has_photo) || Boolean(member.self_photo_upload_used));
+
+  if (selfUploadLocked) {
+    return (
+      <div className={`${styles.editor} ${compact ? styles.compact : ""}`}>
+        {showPreview && (
+          <div className={styles.row}>
+            <MemberAvatar
+              memberId={member.id}
+              hasPhoto={member.has_photo}
+              lastName={member.last_name}
+              name={member.name}
+              size={size}
+              alt={`${member.name}'s profile photo`}
+            />
+            <strong>{member.has_photo ? "Profile photo on file" : "Photo upload used"}</strong>
+          </div>
+        )}
+        <p className={styles.oneTimeNote} role="note">
+          {member.self_photo_upload_used
+            ? "Your one-time photo upload has been used. Only a cooperative administrator can change or remove this photo."
+            : "A profile photo is already on file. Contact a cooperative administrator if it needs to be changed."}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className={styles.editor}>
-      <div className={styles.row}>
-        {previewUrl ? (
-          <img src={previewUrl} alt="Selected photo preview" className={styles.preview} style={{ width: size, height: size }} />
-        ) : (
-          <MemberAvatar
-            memberId={member.id}
-            hasPhoto={member.has_photo}
-            lastName={member.last_name}
-            name={member.name}
-            size={size}
-            alt={`${member.name}'s profile photo`}
-          />
-        )}
-        <div className={styles.meta}>
-          <strong>{pendingFile ? "New photo preview" : member.has_photo ? "Current photo" : "No profile photo"}</strong>
-          <span className={styles.hint}>
-            {ALLOWED_LABEL}, up to 5 MB. Large images are resized automatically; details such as
-            camera metadata are stripped.
-          </span>
+      {showPreview ? (
+        <div className={styles.row}>
+          {previewUrl ? (
+            <img src={previewUrl} alt="Selected photo preview" className={styles.preview} style={{ width: size, height: size }} />
+          ) : (
+            <MemberAvatar
+              memberId={member.id}
+              hasPhoto={member.has_photo}
+              lastName={member.last_name}
+              name={member.name}
+              size={size}
+              alt={`${member.name}'s profile photo`}
+            />
+          )}
+          <div className={styles.meta}>
+            <strong>{pendingFile ? "New photo preview" : member.has_photo ? "Current photo" : "No profile photo"}</strong>
+            <span className={styles.hint}>
+              {ALLOWED_LABEL}, up to 5 MB. Large images are resized automatically; camera metadata is stripped.
+            </span>
+          </div>
         </div>
-      </div>
+      ) : (
+        <p className={styles.hint}>
+          {ALLOWED_LABEL}, up to 5 MB. Large images are resized automatically; camera metadata is stripped.
+        </p>
+      )}
+      {scope === "self" && (
+        <p className={styles.oneTimeNote}>
+          You can upload your profile photo once. Choose carefully; after upload, only a cooperative
+          administrator can change or remove it.
+        </p>
+      )}
       <div className={styles.actions}>
         <input
           ref={fileInputRef}
@@ -154,16 +197,38 @@ export default function MemberPhotoEditor({
           accept={ALLOWED_TYPES.join(",")}
           onChange={handleFileChange}
           aria-label="Choose a profile photo"
+          aria-hidden="true"
+          className={styles.fileInput}
+          tabIndex={-1}
         />
+        <button type="button" className="btn btn-secondary" onClick={() => fileInputRef.current?.click()} disabled={busy}>
+          Choose file…
+        </button>
+        <span className={styles.filename} aria-live="polite">
+          {pendingFile?.name ?? "No file chosen"}
+        </span>
         <button type="button" className="btn btn-primary" onClick={handleSave} disabled={!pendingFile || busy}>
-          {busy ? "Saving..." : member.has_photo ? "Replace photo" : "Save photo"}
+          {busy ? "Saving…" : member.has_photo ? "Replace photo" : "Upload photo"}
         </button>
         {member.has_photo && (
-          <button type="button" className="btn btn-secondary" onClick={handleRemove} disabled={busy}>
+          <button type="button" className="btn btn-secondary" onClick={() => setConfirmRemove(true)} disabled={busy}>
             Remove photo
           </button>
         )}
       </div>
+      {confirmRemove && (
+        <div className={styles.confirmation} role="alert">
+          <p>Remove this member’s profile photo? Their initials will appear in its place.</p>
+          <div className={styles.confirmationActions}>
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setConfirmRemove(false)}>
+              Keep photo
+            </button>
+            <button type="button" className={`btn ${styles.dangerButton}`} disabled={busy} onClick={handleRemove}>
+              {busy ? "Removing…" : "Confirm removal"}
+            </button>
+          </div>
+        </div>
+      )}
       {feedback && (
         <StatusMessage
           tone={feedback.tone}

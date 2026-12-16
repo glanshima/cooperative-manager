@@ -85,6 +85,7 @@ ORDERED_MIGRATIONS = [
     "manual_migration_2026_11_session_timeouts.sql",
     "manual_migration_2026_11_profile_photo.sql",
     "manual_migration_2026_12_login_portal_branding.sql",
+    "manual_migration_2026_12_member_photo_self_service.sql",
 ]
 
 # Postgres SQLSTATEs meaning "this object already exists" -- treated as
@@ -112,6 +113,7 @@ SERVER_DEFAULT_FIXUPS = [
     ("loan_types", "flat_charge", "0"),
     ("loan_applications", "use_default_account", "true"),
     ("users", "account_status", "'active'"),
+    ("members", "self_photo_upload_used", "false"),
     ("users", "is_super_admin", "false"),
     ("users", "failed_login_count", "0"),
     ("settings", "loan_interest_mode", "'at_source'"),

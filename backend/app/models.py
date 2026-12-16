@@ -116,6 +116,9 @@ class Member(Base):
     # service, never serialized to clients. Photos reach browsers solely
     # through the authenticated GET /api/members/{id}/photo proxy.
     photo_url = Column(String(500), nullable=True)
+    # A member may provide an initial profile photo once. Admin photo
+    # management remains available and does not reset this self-service flag.
+    self_photo_upload_used = Column(Boolean, nullable=False, default=False)
 
     @hybrid_property
     def has_photo(self):

@@ -468,6 +468,7 @@ export function useMembersPage(
       run: async () => {
         try {
           await deleteMember(id);
+          setSuccess(`${label} was deleted.`);
           await refresh();
           return true;
         } catch (e: any) {

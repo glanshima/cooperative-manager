@@ -60,12 +60,14 @@ export interface Member {
     psn: string;
     name: string;
     phone?: string | null;
+    email?: string | null;
     has_photo?: boolean;
   } | null;
   // Workstream H (profile pictures): the stored blob URL is never sent to
   // the client -- fetch the bytes with fetchMemberPhotoUrl when a picture
   // is wanted, and fall back to the last-name monogram when this is false.
   has_photo?: boolean;
+  self_photo_upload_used?: boolean;
   // True when this member is linked to the signed-in officer by an active
   // conflict-of-interest relationship: the record stays visible, but every
   // action on it is refused (409) until another officer acts.

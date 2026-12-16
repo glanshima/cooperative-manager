@@ -9,6 +9,16 @@
   background: rgba(0, 0, 0, 0.45);
 }
 
+.backdrop[data-layer="top"],
+.backdrop[data-tone="dark"] {
+  z-index: calc(var(--z-modal, 100) + 1);
+}
+
+.backdrop[data-tone="dark"] {
+  background: rgba(8, 13, 24, 0.82);
+  backdrop-filter: blur(8px);
+}
+
 .dialog {
   /* Auto margins centre the dialog vertically and fall back to the top edge
      when it is taller than the viewport, keeping its start reachable. */
@@ -31,6 +41,18 @@
   gap: 12px;
 }
 
+.headingBlock {
+  min-width: 0;
+  flex: 1;
+}
+
+.headerActions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  gap: 12px;
+}
+
 .title {
   margin-top: 0;
 }
@@ -39,6 +61,16 @@
   margin-top: 0;
   font-size: 12px;
   color: #555;
+}
+
+.dark {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: #111827;
+  color: #f8fafc;
+}
+
+.dark .title {
+  color: #f8fafc;
 }
 
 @media (max-width: 480px) {

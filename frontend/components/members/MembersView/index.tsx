@@ -104,6 +104,12 @@ export default function MembersView({ model }: { model: MembersPageModel }) {
           onWithdraw={table.onWithdraw}
           canManagePhoto={model.photo.canManage}
           onPhotoChanged={model.photo.afterChange}
+          confirmation={model.confirmation.current}
+          confirmationBusy={model.confirmation.busy}
+          confirmationError={model.confirmation.error}
+          onConfirmAction={model.confirmation.confirm}
+          onCancelAction={model.confirmation.cancel}
+          toastMessage={model.feedback.success}
         />
       )}
 
@@ -115,7 +121,7 @@ export default function MembersView({ model }: { model: MembersPageModel }) {
         />
       )}
 
-      {model.confirmation.current && (
+      {model.confirmation.current && !details.member && (
         <ConfirmDialog
           title={model.confirmation.current.title}
           message={model.confirmation.current.message}

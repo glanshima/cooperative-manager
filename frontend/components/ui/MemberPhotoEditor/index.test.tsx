@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   deleteMemberPhoto,
-  deleteMyPhoto,
   fetchMemberPhotoUrl,
   uploadMemberPhoto,
   uploadMyPhoto,
@@ -15,7 +14,6 @@ import MemberPhotoEditor from "./index";
 vi.mock("@/lib/api/members", () => ({
   fetchMemberPhotoUrl: vi.fn(),
   uploadMyPhoto: vi.fn(),
-  deleteMyPhoto: vi.fn(),
   uploadMemberPhoto: vi.fn(),
   deleteMemberPhoto: vi.fn(),
 }));
@@ -46,10 +44,10 @@ describe("MemberPhotoEditor", () => {
     render(<MemberPhotoEditor member={baseMember} scope="self" onUpdated={onUpdated} />);
 
     expect(screen.getByText("No profile photo")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save photo" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Upload photo" })).toBeDisabled();
 
     pickFile(new File([new Uint8Array([1, 2, 3])], "me.png", { type: "image/png" }));
-    const save = await screen.findByRole("button", { name: "Save photo" });
+    const save = await screen.findByRole("button", { name: "Upload photo" });
     expect(save).toBeEnabled();
     fireEvent.click(save);
 
@@ -68,23 +66,37 @@ describe("MemberPhotoEditor", () => {
     expect(uploadMyPhoto).not.toHaveBeenCalled();
   });
 
-  it("removes the stored photo on request", async () => {
-    vi.mocked(deleteMyPhoto).mockResolvedValue({ ...baseMember, has_photo: false });
+  it("confirms photo removal for the admin scope", async () => {
+    vi.mocked(deleteMemberPhoto).mockResolvedValue({ ...baseMember, has_photo: false });
     const onUpdated = vi.fn();
     render(
-      <MemberPhotoEditor member={{ ...baseMember, has_photo: true }} scope="self" onUpdated={onUpdated} />
+      <MemberPhotoEditor member={{ ...baseMember, has_photo: true }} scope="admin" onUpdated={onUpdated} />
     );
     fireEvent.click(screen.getByRole("button", { name: "Remove photo" }));
-    await waitFor(() => expect(deleteMyPhoto).toHaveBeenCalledTimes(1));
+    expect(deleteMemberPhoto).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
+    await waitFor(() => expect(deleteMemberPhoto).toHaveBeenCalledTimes(1));
     expect(onUpdated).toHaveBeenCalledWith(expect.objectContaining({ has_photo: false }));
     expect(await screen.findByText(/Profile photo removed/)).toBeInTheDocument();
+  });
+
+  it("shows the one-time notice and hides self-service controls after upload is used", () => {
+    render(
+      <MemberPhotoEditor
+        member={{ ...baseMember, has_photo: true, self_photo_upload_used: true }}
+        scope="self"
+      />
+    );
+
+    expect(screen.getByText(/one-time photo upload has been used/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Choose file…" })).not.toBeInTheDocument();
   });
 
   it("targets the member on the admin scope", async () => {
     vi.mocked(uploadMemberPhoto).mockResolvedValue({ ...baseMember, has_photo: true });
     render(<MemberPhotoEditor member={baseMember} scope="admin" />);
     pickFile(new File([new Uint8Array([4, 5, 6])], "kin.jpg", { type: "image/jpeg" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Save photo" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Upload photo" }));
     await waitFor(() => expect(uploadMemberPhoto).toHaveBeenCalledTimes(1));
     expect(vi.mocked(uploadMemberPhoto).mock.calls[0][0]).toBe("m1");
   });
@@ -95,7 +107,7 @@ describe("MemberPhotoEditor", () => {
     );
     render(<MemberPhotoEditor member={baseMember} scope="admin" />);
     pickFile(new File([new Uint8Array([7])], "x.png", { type: "image/png" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Save photo" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Upload photo" }));
     expect(await screen.findByText("This record conflicts with you.")).toBeInTheDocument();
   });
 });

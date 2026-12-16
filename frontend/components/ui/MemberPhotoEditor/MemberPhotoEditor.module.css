@@ -3,6 +3,10 @@
   gap: 12px;
 }
 
+.compact {
+  gap: 10px;
+}
+
 .row {
   display: flex;
   align-items: center;
@@ -34,6 +38,62 @@
 }
 
 .actions input[type="file"] {
-  font-size: 14px;
-  max-width: 100%;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.filename {
+  min-width: 120px;
+  flex: 1 1 140px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oneTimeNote {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #c7d9ff;
+  border-radius: 8px;
+  background: #eef4ff;
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.confirmation {
+  padding: 12px;
+  border: 1px solid #f2c27b;
+  border-radius: 8px;
+  background: #fff8eb;
+}
+
+.confirmation p {
+  margin: 0 0 10px;
+  color: #713f12;
+  font-size: 13px;
+}
+
+.confirmationActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dangerButton {
+  border-color: #b91c1c;
+  background: #b91c1c;
+  color: #fff;
+}
+
+.dangerButton:hover:not(:disabled) {
+  border-color: #991b1b;
+  background: #991b1b;
 }

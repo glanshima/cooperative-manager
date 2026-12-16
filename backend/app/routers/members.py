@@ -249,11 +249,16 @@ def get_my_deductions(
 # "me" is never parsed as a UUID.
 # ---------------------------------------------------------------------------
 
-def _self_member(current_user: models.User, db: Session) -> models.Member:
+def _self_member(
+    current_user: models.User, db: Session, *, lock: bool = False
+) -> models.Member:
     """The logged-in member's own record, same contract as GET /me."""
     if current_user.role != models.UserRole.MEMBER or not current_user.member_id:
         raise HTTPException(status_code=403, detail="Only members have a member record")
-    member = db.query(models.Member).filter(models.Member.id == current_user.member_id).first()
+    query = db.query(models.Member).filter(models.Member.id == current_user.member_id)
+    if lock:
+        query = query.with_for_update()
+    member = query.first()
     if not member:
         raise HTTPException(status_code=404, detail="Member record not found")
     return member
@@ -363,10 +368,20 @@ def upload_my_photo(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Self-service photo management: ownership is implicit in the token,
-    so no permission is (or can be) required. Deliberately not behind the
-    Members module gate, like GET /me."""
-    member = _self_member(current_user, db)
+    """Allow an active member to upload one initial photo. Changes after
+    that point require an administrator with member.update permission."""
+    member = _self_member(current_user, db, lock=True)
+    if member.photo_url or member.self_photo_upload_used:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Your one-time profile photo upload has already been used. "
+                "Contact the cooperative office to change your photo."
+            ),
+        )
+    # The row lock prevents concurrent first uploads from both succeeding.
+    # _store_photo commits this along with the new photo URL after storage succeeds.
+    member.self_photo_upload_used = True
     return _store_photo(member, payload, current_user, request, db)
 
 
@@ -376,8 +391,14 @@ def remove_my_photo(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    member = _self_member(current_user, db)
-    return _remove_photo(member, current_user, request, db)
+    _self_member(current_user, db)
+    raise HTTPException(
+        status_code=403,
+        detail=(
+            "Members cannot remove or change a profile photo after upload. "
+            "Contact the cooperative office for photo changes."
+        ),
+    )
 
 
 @router.get(
@@ -811,7 +832,12 @@ def upload_member_photo(
     current_user: models.User = Depends(require_permission("member.update")),
     db: Session = Depends(get_db),
 ):
-    member = db.query(models.Member).filter(models.Member.id == member_id).first()
+    member = (
+        db.query(models.Member)
+        .filter(models.Member.id == member_id)
+        .with_for_update()
+        .first()
+    )
     if not member:
         raise HTTPException(status_code=404, detail="Member not found")
 
@@ -835,7 +861,12 @@ def remove_member_photo(
     current_user: models.User = Depends(require_permission("member.update")),
     db: Session = Depends(get_db),
 ):
-    member = db.query(models.Member).filter(models.Member.id == member_id).first()
+    member = (
+        db.query(models.Member)
+        .filter(models.Member.id == member_id)
+        .with_for_update()
+        .first()
+    )
     if not member:
         raise HTTPException(status_code=404, detail="Member not found")
 

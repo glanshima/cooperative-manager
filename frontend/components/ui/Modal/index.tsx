@@ -16,6 +16,10 @@ export default function Modal({
   hint,
   testId,
   maxWidth,
+  headerMeta,
+  headerActions,
+  tone = "default",
+  layer = "base",
   children,
 }: {
   title: string;
@@ -26,6 +30,10 @@ export default function Modal({
   hint?: string;
   testId?: string;
   maxWidth?: number;
+  headerMeta?: ReactNode;
+  headerActions?: ReactNode;
+  tone?: "default" | "dark";
+  layer?: "base" | "top";
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -46,7 +54,7 @@ export default function Modal({
     const preferred =
       dialogRef.current?.querySelector<HTMLElement>("[data-initial-focus]:not([disabled])") ??
       dialogRef.current?.querySelector<HTMLElement>(
-        "input:not([disabled]), select:not([disabled]), textarea:not([disabled])"
+        'input:not([disabled]):not([tabindex="-1"]):not([aria-hidden="true"]), select:not([disabled]), textarea:not([disabled])'
       );
     (preferred ?? dialogRef.current)?.focus();
     return () => opener?.focus?.();
@@ -61,7 +69,7 @@ export default function Modal({
     }
     if (event.key !== "Tab") return;
     const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+      'button:not([disabled]):not([tabindex="-1"]):not([aria-hidden="true"]), input:not([disabled]):not([tabindex="-1"]):not([aria-hidden="true"]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"]):not([aria-hidden="true"])'
     );
     if (!focusable || focusable.length === 0) return;
     const first = focusable[0];
@@ -80,6 +88,8 @@ export default function Modal({
   return createPortal(
     <div
       className={styles.backdrop}
+      data-tone={tone}
+      data-layer={layer}
       data-testid={testId}
       onClick={(event) => {
         // A click on the backdrop itself closes; anything inside the dialog
@@ -93,15 +103,21 @@ export default function Modal({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={styles.dialog}
+        className={`${styles.dialog}${tone === "dark" ? ` ${styles.dark}` : ""}`}
         style={maxWidth ? { maxWidth } : undefined}
         onKeyDown={handleKeyDown}
       >
         <div className={styles.header}>
-          <h2 id={titleId} className={styles.title}>
-            {title}
-          </h2>
-          <CloseButton label={closeLabel} disabled={busy} onClick={onClose} />
+          <div className={styles.headingBlock}>
+            <h2 id={titleId} className={styles.title}>
+              {title}
+            </h2>
+            {headerMeta}
+          </div>
+          <div className={styles.headerActions}>
+            {headerActions}
+            <CloseButton label={closeLabel} disabled={busy} onClick={onClose} />
+          </div>
         </div>
         {hint && <p className={styles.hint}>{hint}</p>}
         {children}

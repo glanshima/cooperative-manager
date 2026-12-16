@@ -114,7 +114,7 @@ def test_prepare_photo_rejects_oversize_mismatch_and_non_images():
 # ---------------------------------------------------------------------------
 
 
-def test_self_upload_stores_photo_and_exposes_only_has_photo(client, db_session, blob_store):
+def test_self_upload_stores_photo_without_exposing_storage_url(client, db_session, blob_store):
     member = make_member(db_session, psn="PSN-P1")
     user = make_member_user(db_session, member)
 
@@ -127,6 +127,7 @@ def test_self_upload_stores_photo_and_exposes_only_has_photo(client, db_session,
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["has_photo"] is True
+    assert body["self_photo_upload_used"] is True
     assert "photo_url" not in body, "the blob URL must never be serialized to clients"
 
     me = client.get("/api/members/me", headers=auth_headers(user)).json()
@@ -176,7 +177,7 @@ def test_upload_validations_reject_bad_payloads(client, db_session, blob_store):
     assert not blob_store["objects"]
 
 
-def test_replace_deletes_previous_blob_and_delete_clears(client, db_session, blob_store):
+def test_self_photo_permission_is_one_time_and_cannot_be_removed(client, db_session, blob_store):
     member = make_member(db_session, psn="PSN-P3")
     user = make_member_user(db_session, member)
     headers = auth_headers(user)
@@ -195,34 +196,30 @@ def test_replace_deletes_previous_blob_and_delete_clears(client, db_session, blo
         json={"content_type": "image/jpeg", "image_base64": _b64(_jpeg_bytes())},
         headers=headers,
     )
-    assert second.status_code == 200
-    assert blob_store["deletes"] == [stored_first], "the replaced blob is cleaned up"
+    assert second.status_code == 409
+    assert "one-time" in second.json()["detail"]
+    assert blob_store["deletes"] == []
 
     res = client.delete("/api/members/me/photo", headers=headers)
-    assert res.status_code == 200
-    assert res.json()["has_photo"] is False
-    assert len(blob_store["deletes"]) == 2
+    assert res.status_code == 403
+    assert len(blob_store["objects"]) == 1
+    assert stored_first in blob_store["objects"]
 
-    # Deleting again is a no-op, not an error.
+    # A member can't consume another upload by deleting and starting over.
     res = client.delete("/api/members/me/photo", headers=headers)
-    assert res.status_code == 200
+    assert res.status_code == 403
 
 
-def test_delete_keeps_record_when_storage_fails(client, db_session, monkeypatch):
-    from app import blob_storage, models
+def test_self_remove_is_forbidden_even_with_stored_photo(client, db_session):
+    from app import models
 
     member = make_member(db_session, psn="PSN-P4")
     member.photo_url = "https://blob.example.test/members/x/photo-old.jpg"
     db_session.commit()
     user = make_member_user(db_session, member)
 
-    def boom(url):
-        raise blob_storage.BlobOperationFailed("Blob delete failed with status 500")
-
-    monkeypatch.setattr(blob_storage, "delete_blob", boom)
-
     res = client.delete("/api/members/me/photo", headers=auth_headers(user))
-    assert res.status_code == 502
+    assert res.status_code == 403
     fresh = db_session.query(models.Member).filter(models.Member.id == member.id).first()
     assert fresh.photo_url == "https://blob.example.test/members/x/photo-old.jpg"
 
