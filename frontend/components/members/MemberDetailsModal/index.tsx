@@ -51,8 +51,8 @@ function loginStatusLabel(member: Member): string {
 
 function CopyButton({ label, value }: { label: string; value?: string | null }) {
   const [copied, setCopied] = useState(false);
-  if (!value?.trim()) return null;
-  const copyValue = value;
+  const copyValue = value?.trim() ?? "";
+  if (!copyValue) return null;
 
   async function copy() {
     try {
