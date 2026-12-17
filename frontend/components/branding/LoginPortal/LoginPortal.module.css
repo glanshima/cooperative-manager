@@ -168,8 +168,8 @@
 
 .loginPanel {
   display: grid;
-  align-items: center;
-  padding: clamp(32px, 4vw, 64px);
+  align-items: start;
+  padding: clamp(32px, 5vh, 64px) clamp(32px, 4vw, 64px);
   border-left: 1px solid var(--border);
   background: #fff;
 }
@@ -184,7 +184,7 @@
 }
 
 .loginHeading {
-  margin-bottom: 30px;
+  margin-bottom: 14px;
 }
 
 .loginHeading .eyebrow {
@@ -324,18 +324,35 @@
   top: calc(50% + 10px);
 }
 
-.recoveryRow {
+.loginOptions {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   margin-top: -8px;
   color: var(--text-muted);
   font-size: 12px;
-  line-height: 1.5;
 }
 
-.recoveryRow a {
+.rememberMe {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  color: #475569;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.rememberMe input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--portal-primary);
+}
+
+.loginOptions a {
   width: fit-content;
   flex: 0 0 auto;
   color: var(--portal-primary);
@@ -344,9 +361,16 @@
   text-decoration: none;
 }
 
-.recoveryRow a:hover {
+.loginOptions a:hover {
   color: var(--portal-primary-hover);
   text-decoration: underline;
+}
+
+.loginHint {
+  margin: -6px 0 -12px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .backToLogin {
@@ -397,7 +421,7 @@
   .loginPanel {
     order: 1;
     border: 0;
-    padding: 32px 22px 28px;
+    padding: 24px 22px 28px;
   }
 
   .identityPanel {
@@ -420,7 +444,7 @@
   }
 
   .loginHeading {
-    margin-bottom: 24px;
+    margin-bottom: 12px;
   }
 
   .identityPanel h1 {
@@ -444,15 +468,16 @@
     padding-top: 32px;
   }
 
-  .recoveryRow {
+  .loginOptions {
     display: grid;
-    gap: 10px;
+    grid-template-columns: 1fr auto;
+    gap: 12px;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .submit,
-  .recoveryRow a {
+  .loginOptions a {
     transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
   }
 }

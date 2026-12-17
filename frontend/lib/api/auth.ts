@@ -58,12 +58,16 @@ export interface CurrentUser {
   created_at: string;
 }
 
-export async function login(username: string, password: string): Promise<LoginResponse> {
+export async function login(
+  username: string,
+  password: string,
+  rememberMe = true
+): Promise<LoginResponse> {
   const result = await apiFetch<LoginResponse>("/api/auth/login", {
     method: "POST",
     body: { username, password },
   });
-  setToken(result.access_token);
+  setToken(result.access_token, rememberMe);
   storeSessionStatus(result.session);
   return result;
 }

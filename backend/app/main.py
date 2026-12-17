@@ -1,10 +1,12 @@
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
-from .database import Base, engine
+from .database import Base, apply_runtime_schema_fixes, engine
 from .routers import (
     members,
     loan_types,
@@ -41,9 +43,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Creates tables if they don't exist yet. Fine for early development;
-# switch to Alembic migrations once the schema stabilizes.
+# Creates missing tables and applies the compatibility migration before any
+# route can query the member model on an existing production database.
 Base.metadata.create_all(bind=engine)
+apply_runtime_schema_fixes()
 
 app.include_router(members.router)
 app.include_router(loan_types.router)
@@ -68,4 +71,14 @@ app.include_router(dashboard.router)
 
 @app.get("/api/health")
 def health_check():
-    return {"status": "ok"}
+    try:
+        with engine.connect() as connection:
+            connection.execute(
+                text("SELECT self_photo_upload_used FROM members LIMIT 0")
+            )
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"status": "error", "database": "unavailable"},
+        ) from exc
+    return {"status": "ok", "database": "ok"}

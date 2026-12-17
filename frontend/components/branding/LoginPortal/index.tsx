@@ -34,6 +34,7 @@ export default function LoginPortal({ mode = "login" }: LoginPortalProps) {
   const { user, loading: sessionLoading } = useSession();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [recoveryIdentifier, setRecoveryIdentifier] = useState("");
@@ -69,7 +70,7 @@ export default function LoginPortal({ mode = "login" }: LoginPortalProps) {
     setError(null);
     setSubmitting(true);
     try {
-      const result = await login(username.trim(), password);
+      const result = await login(username.trim(), password, rememberMe);
       router.push(postLoginPath(result.role, result.must_change_password, nextPathFromLocation()));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not sign in. Please try again.");
@@ -229,6 +230,10 @@ export default function LoginPortal({ mode = "login" }: LoginPortalProps) {
               )
             ) : (
             <form className={styles.form} onSubmit={handleSubmit}>
+              <p className={styles.loginHint}>
+                Members: use your {identifierLabel}. Admins: use your username.
+              </p>
+
               <div
                 className={styles.inputField}
                 data-filled={username.length > 0 ? "true" : undefined}
@@ -260,8 +265,17 @@ export default function LoginPortal({ mode = "login" }: LoginPortalProps) {
                 onChange={(event) => setPassword(event.target.value)}
               />
 
-              <div className={styles.recoveryRow}>
-                <span>Members: use your {identifierLabel}. Admins: use your username.</span>
+              <div className={styles.loginOptions}>
+                <label className={styles.rememberMe}>
+                  <input
+                    type="checkbox"
+                    name="rememberMe"
+                    checked={rememberMe}
+                    onChange={(event) => setRememberMe(event.target.checked)}
+                    disabled={submitting}
+                  />
+                  <span>Remember me</span>
+                </label>
                 <a href="/forgot-password">Forgot your password?</a>
               </div>
 

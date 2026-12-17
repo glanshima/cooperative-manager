@@ -19,16 +19,19 @@ export interface AuthExpiredDetail {
 
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem(TOKEN_KEY);
+  return sessionStorage.getItem(TOKEN_KEY) ?? localStorage.getItem(TOKEN_KEY);
 }
 
-export function setToken(token: string) {
-  localStorage.setItem(TOKEN_KEY, token);
+export function setToken(token: string, rememberMe = true) {
+  localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(TOKEN_KEY);
+  (rememberMe ? localStorage : sessionStorage).setItem(TOKEN_KEY, token);
   dispatchAuthEvent(AUTH_TOKEN_CHANGED_EVENT);
 }
 
 export function clearToken() {
   localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(TOKEN_KEY);
   dispatchAuthEvent(AUTH_TOKEN_CHANGED_EVENT);
 }
 
