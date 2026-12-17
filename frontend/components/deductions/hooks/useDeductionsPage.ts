@@ -6,6 +6,7 @@ import {
   LEDGER_PAGE_SIZE,
   QUEUE_PAGE_SIZE,
   bulkDeductions,
+  bootstrapMemberContribution,
   confirmDeduction,
   createDeduction,
   getDeductionSchedule,
@@ -638,6 +639,12 @@ export function useDeductionsPage(logout: () => void) {
     setBusy(false);
   }
 
+  async function setContributionDefault(memberId: string, amount: number, effectiveMonth: string) {
+    const updated = await bootstrapMemberContribution(memberId, amount, effectiveMonth);
+    setMembers((current) => current.map((member) => member.id === updated.id ? updated : member));
+    return updated;
+  }
+
   async function undoLastEntered() {
     if (!lastEntered) return;
     setBusy(true);
@@ -739,6 +746,7 @@ export function useDeductionsPage(logout: () => void) {
       openEdit,
       close: closeForm,
       save: saveDraft,
+      setContributionDefault,
     },
     print: {
       mode: printMode,

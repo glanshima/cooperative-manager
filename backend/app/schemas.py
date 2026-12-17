@@ -1324,6 +1324,42 @@ class PayrollDeductionLineInput(BaseModel):
         return self
 
 
+class ContributionBootstrapRequest(BaseModel):
+    amount: Decimal
+    effective_month: str
+
+    _validate_amount = field_validator("amount")(validation.validate_positive_amount)
+    _validate_month = field_validator("effective_month")(validation.validate_month)
+
+
+class OtherDeductionTemplateInput(BaseModel):
+    template_id: Optional[uuid.UUID] = None
+    label: str
+    amount: Decimal
+    active: bool = True
+
+    _validate_amount = field_validator("amount")(validation.validate_positive_amount)
+
+    @field_validator("label")
+    @classmethod
+    def _strip_label(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("A label is required")
+        return value
+
+
+class OtherDeductionTemplateOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    member_id: uuid.UUID
+    label: str
+    amount: Decimal
+    active: bool
+    updated_at: datetime
+
+
 def _validate_line_set(lines: List[PayrollDeductionLineInput]) -> List[PayrollDeductionLineInput]:
     if not lines:
         raise ValueError("At least one deduction line is required")

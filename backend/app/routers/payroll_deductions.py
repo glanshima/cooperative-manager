@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session, contains_eager, joinedload
 from .. import (
     audit_service,
     cashbook,
+    contributions as contribution_rules,
     deduction_expectations,
     models,
     notification_service,
@@ -50,6 +51,127 @@ router = APIRouter(
     tags=["payroll-deductions"],
     dependencies=[Depends(require_module_enabled("deductions"))],
 )
+
+
+@router.post(
+    "/api/payroll-deductions/members/{member_id}/bootstrap-contribution",
+    response_model=schemas.MemberOut,
+)
+def bootstrap_member_contribution(
+    member_id: uuid.UUID,
+    payload: schemas.ContributionBootstrapRequest,
+    request: Request,
+    current_user: models.User = Depends(require_permission("deduction.create")),
+    db: Session = Depends(get_db),
+):
+    member = (
+        db.query(models.Member)
+        .filter(models.Member.id == member_id)
+        .with_for_update()
+        .first()
+    )
+    if member is None:
+        raise HTTPException(status_code=404, detail="Member not found")
+    require_no_member_conflict(
+        db, current_user, member,
+        action_description="set this member's initial monthly savings",
+        permission_code="deduction.create", entity_type="member", entity_id=str(member.id),
+        request=request,
+    )
+    if member.monthly_contribution_amount is not None:
+        raise HTTPException(status_code=409, detail="This member's monthly savings is already set")
+    contribution_rules.assert_may_have_contribution(member)
+    contribution_rules.assert_meets_minimum(db, payload.amount)
+    effective_from = validation.month_start_from_label(payload.effective_month)
+    member.monthly_contribution_amount = payload.amount
+    member.contribution_effective_from = effective_from
+    pending = contribution_rules.pending_request(db, member.id)
+    if pending is not None:
+        pending.current_amount = payload.amount
+    db.commit()
+    db.refresh(member)
+    audit_service.log_event(
+        db, actor=current_user, event_type="member.contribution_bootstrapped", action="set_default",
+        entity_type="member", entity_id=str(member.id),
+        new_values={"monthly_contribution_amount": str(payload.amount), "contribution_effective_from": effective_from.isoformat()},
+        request=request,
+    )
+    return member
+
+
+@router.get(
+    "/api/payroll-deductions/members/{member_id}/other-templates",
+    response_model=List[schemas.OtherDeductionTemplateOut],
+)
+def list_other_deduction_templates(
+    member_id: uuid.UUID,
+    current_user: models.User = Depends(require_permission("deduction.create")),
+    db: Session = Depends(get_db),
+):
+    if not db.query(models.Member.id).filter(models.Member.id == member_id).first():
+        raise HTTPException(status_code=404, detail="Member not found")
+    return (
+        db.query(models.OtherDeductionTemplate)
+        .filter(models.OtherDeductionTemplate.member_id == member_id)
+        .order_by(models.OtherDeductionTemplate.label.asc())
+        .all()
+    )
+
+
+@router.put(
+    "/api/payroll-deductions/members/{member_id}/other-templates",
+    response_model=schemas.OtherDeductionTemplateOut,
+)
+def upsert_other_deduction_template(
+    member_id: uuid.UUID,
+    payload: schemas.OtherDeductionTemplateInput,
+    request: Request,
+    current_user: models.User = Depends(require_permission("deduction.create")),
+    db: Session = Depends(get_db),
+):
+    member = db.query(models.Member).filter(models.Member.id == member_id).first()
+    if member is None:
+        raise HTTPException(status_code=404, detail="Member not found")
+    require_no_member_conflict(
+        db, current_user, member,
+        action_description="manage this member's recurring deductions",
+        permission_code="deduction.create", entity_type="member", entity_id=str(member.id),
+        request=request,
+    )
+    template_query = db.query(models.OtherDeductionTemplate).filter(
+        models.OtherDeductionTemplate.member_id == member_id,
+    )
+    if payload.template_id:
+        template_query = template_query.filter(models.OtherDeductionTemplate.id == payload.template_id)
+    else:
+        template_query = template_query.filter(
+            func.lower(models.OtherDeductionTemplate.label) == payload.label.lower(),
+        )
+    template = template_query.with_for_update().first()
+    previous = None
+    if template is None:
+        template = models.OtherDeductionTemplate(
+            member_id=member_id, label=payload.label, amount=payload.amount,
+            active=payload.active, created_by_user_id=current_user.id,
+        )
+        db.add(template)
+    else:
+        previous = {"label": template.label, "amount": str(template.amount), "active": template.active}
+        template.label = payload.label
+        template.amount = payload.amount
+        template.active = payload.active
+    template.updated_by_user_id = current_user.id
+    db.commit()
+    db.refresh(template)
+    audit_service.log_event(
+        db, actor=current_user,
+        event_type="payroll_deduction.other_template_updated",
+        action="activate" if payload.active else "deactivate", entity_type="member",
+        entity_id=str(member_id), previous_values=previous,
+        new_values={"label": template.label, "amount": str(template.amount), "active": template.active},
+        request=request,
+    )
+    return template
 
 _DETAIL_OPTIONS = (
     joinedload(models.PayrollDeduction.member),

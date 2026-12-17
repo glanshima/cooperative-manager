@@ -1806,6 +1806,32 @@ class PayrollDeductionLine(Base):
         return None
 
 
+class OtherDeductionTemplate(Base):
+    """A member-authorized recurring payroll line copied into future drafts.
+
+    Templates never post money. Each month's deduction remains a separate
+    payroll record that staff review and submit through the normal workflow.
+    """
+
+    __tablename__ = "other_deduction_templates"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_other_deduction_templates_amount_positive"),
+        Index("ix_other_deduction_templates_member_active", "member_id", "active"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    member_id = Column(UUID(as_uuid=True), ForeignKey("members.id", ondelete="CASCADE"), nullable=False)
+    label = Column(String, nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)
+    active = Column(Boolean, nullable=False, default=True)
+    created_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    updated_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    member = relationship("Member")
+
+
 # ---------------------------------------------------------------------------
 # Settings (single-row table for now; see README for the multi-tenant note)
 # ---------------------------------------------------------------------------

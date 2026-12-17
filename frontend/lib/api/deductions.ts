@@ -1,5 +1,6 @@
 import { apiFetch } from "./client";
 import type { MemberStatus } from "./members";
+import type { Member } from "./members";
 
 export type PayrollDeductionStatus =
   | "draft"
@@ -66,6 +67,40 @@ export interface PayrollDeductionLineInput {
   loan_id?: string;
   label?: string;
   amount: number;
+}
+
+export interface OtherDeductionTemplate {
+  id: string;
+  member_id: string;
+  label: string;
+  amount: string;
+  active: boolean;
+  updated_at: string;
+}
+
+export async function bootstrapMemberContribution(
+  memberId: string,
+  amount: number,
+  effectiveMonth: string
+): Promise<Member> {
+  return apiFetch<Member>(`/api/payroll-deductions/members/${memberId}/bootstrap-contribution`, {
+    method: "POST",
+    body: { amount, effective_month: effectiveMonth },
+  });
+}
+
+export async function listOtherDeductionTemplates(memberId: string): Promise<OtherDeductionTemplate[]> {
+  return apiFetch<OtherDeductionTemplate[]>(`/api/payroll-deductions/members/${memberId}/other-templates`);
+}
+
+export async function saveOtherDeductionTemplate(
+  memberId: string,
+  input: { template_id?: string; label: string; amount: number; active: boolean }
+): Promise<OtherDeductionTemplate> {
+  return apiFetch<OtherDeductionTemplate>(`/api/payroll-deductions/members/${memberId}/other-templates`, {
+    method: "PUT",
+    body: input,
+  });
 }
 
 export interface PayrollDeductionCreateInput {

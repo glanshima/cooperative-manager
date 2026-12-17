@@ -73,6 +73,7 @@ export default function SessionProvider({ children }: { children: ReactNode }) {
   const requestVersion = useRef(0);
   const serverOffset = useRef(0);
   const sessionRef = useRef<SessionStatus | null>(null);
+  const activityContinueInFlight = useRef(false);
 
   const resetLocalState = useCallback(() => {
     sessionRef.current = null;
@@ -295,6 +296,33 @@ export default function SessionProvider({ children }: { children: ReactNode }) {
       now < idleExpiresAt &&
       dismissedDeadline !== session.idle_expires_at
   );
+
+  useEffect(() => {
+    if (!warningOpen || !session?.can_continue) return;
+    const continueFromActivity = (event: Event) => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest('[data-testid="session-expiry-warning"]')
+      ) {
+        return;
+      }
+      if (activityContinueInFlight.current) return;
+      activityContinueInFlight.current = true;
+      void continueSession().finally(() => {
+        activityContinueInFlight.current = false;
+      });
+    };
+    // Returning to the tab alone is not activity. A real pointer or keyboard
+    // action after the warning renews the idle window, subject to the server's
+    // immutable absolute expiry. Activity before the warning remains passive.
+    document.addEventListener("pointerdown", continueFromActivity, true);
+    document.addEventListener("keydown", continueFromActivity, true);
+    return () => {
+      document.removeEventListener("pointerdown", continueFromActivity, true);
+      document.removeEventListener("keydown", continueFromActivity, true);
+    };
+  }, [continueSession, session?.can_continue, warningOpen]);
 
   const value = useMemo<SessionContextValue>(
     () => ({

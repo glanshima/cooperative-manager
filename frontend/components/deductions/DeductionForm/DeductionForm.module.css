@@ -1,0 +1,46 @@
+.repeatSwitchInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.repeatSwitchTrack {
+  position: relative;
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 19px;
+  border-radius: 999px;
+  background: #9ca3af;
+  transition: background-color 140ms ease;
+}
+
+.repeatSwitchTrack::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fff;
+  content: "";
+  transition: transform 140ms ease;
+}
+
+.repeatSwitchInput:checked + .repeatSwitchTrack {
+  background: #0875c9;
+}
+
+.repeatSwitchInput:checked + .repeatSwitchTrack::after {
+  transform: translateX(15px);
+}
+
+.repeatSwitchInput:focus-visible + .repeatSwitchTrack {
+  outline: 3px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+.repeatSwitchInput:disabled + .repeatSwitchTrack {
+  opacity: 0.55;
+}

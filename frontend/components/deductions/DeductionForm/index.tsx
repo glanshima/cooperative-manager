@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type {
   LoanLineCategory,
   PayrollDeductionLineCategory,
   PayrollDeductionLineInput,
 } from "@/lib/api";
+import { listOtherDeductionTemplates, saveOtherDeductionTemplate } from "@/lib/api";
 import { currentMonth } from "@/lib/month";
 import Modal from "@/components/ui/Modal";
+import styles from "./DeductionForm.module.css";
 
 import type { DeductionsPageModel } from "../hooks/useDeductionsPage";
 import { formatMoney, loanLineName } from "../labels";
@@ -14,6 +16,10 @@ import { formatMoney, loanLineName } from "../labels";
 interface OtherLine {
   label: string;
   amount: string;
+  repeatMonthly: boolean;
+  templateId?: string;
+  savedLabel?: string;
+  savedAmount?: string;
 }
 
 interface LoanRow {
@@ -65,8 +71,12 @@ export default function DeductionForm({
   const [otherLines, setOtherLines] = useState<OtherLine[]>(
     (editing?.lines ?? [])
       .filter((line) => line.category === "other")
-      .map((line) => ({ label: line.label ?? "", amount: line.amount }))
+      .map((line) => ({ label: line.label ?? "", amount: line.amount, repeatMonthly: false }))
   );
+  const [templateBusy, setTemplateBusy] = useState<string[]>([]);
+  const [savingDefault, setSavingDefault] = useState(false);
+  const [defaultWasSet, setDefaultWasSet] = useState(false);
+  const initializedContributionMember = useRef<string | null>(null);
 
   const [loanAmounts, setLoanAmounts] = useState<Record<string, string>>(() => {
     if (editing) {
@@ -171,17 +181,146 @@ export default function DeductionForm({
   // amounts, but cannot type a different amount or add a discretionary
   // 'other' line, and cannot confirm. Lock the inputs to the expectation.
   const isConflicted = Boolean(prefill?.conflicted || selectedMember?.conflicted);
+  const hasContributionDefault = defaultWasSet || (prefill
+    ? Boolean(prefill.contribution)
+    : selectedMember?.monthly_contribution_amount != null);
+
+  useEffect(() => {
+    if (!selectedMember || initializedContributionMember.current === selectedMember.id) return;
+    initializedContributionMember.current = selectedMember.id;
+    if (!editing && !prefill) {
+      setContribution(selectedMember.monthly_contribution_amount ?? "");
+    }
+  }, [editing, prefill, selectedMember]);
+
+  useEffect(() => {
+    if (!memberId || editing) return;
+    let cancelled = false;
+    listOtherDeductionTemplates(memberId)
+      .then((templates) => {
+        if (cancelled) return;
+        setOtherLines((current) => {
+          const merged = current.map((line) => ({ ...line }));
+          for (const template of templates) {
+            const key = template.label.toLowerCase();
+            const existingIndex = merged.findIndex((line) => line.label.trim().toLowerCase() === key);
+            if (existingIndex >= 0) {
+              const existing = merged[existingIndex];
+              existing.repeatMonthly = template.active;
+              existing.templateId = template.id;
+              existing.savedLabel = template.label;
+              existing.savedAmount = template.amount;
+              if (!existing.amount) existing.amount = template.amount;
+            } else if (template.active) {
+              merged.push({
+                label: template.label,
+                amount: template.amount,
+                repeatMonthly: true,
+                templateId: template.id,
+                savedLabel: template.label,
+                savedAmount: template.amount,
+              });
+            }
+          }
+          return merged;
+        });
+      })
+      .catch(() => {
+        // Keep deduction entry available if template lookup is temporarily unavailable.
+      });
+    return () => { cancelled = true; };
+  }, [memberId, editing]);
 
   function changeMember(value: string) {
     setMemberId(value);
+    initializedContributionMember.current = value;
+    setContribution(form.members.find((member) => member.id === value)?.monthly_contribution_amount ?? "");
     setLoanAmounts({});
     setCatchUpLoans([]);
+    setOtherLines([]);
+    setLocalError(null);
   }
 
   function updateOtherLine(index: number, patch: Partial<OtherLine>) {
     setOtherLines((current) =>
       current.map((line, i) => (i === index ? { ...line, ...patch } : line))
     );
+  }
+
+  async function toggleOtherRepeat(index: number, enabled: boolean) {
+    const line = otherLines[index];
+    const label = line?.label.trim() || (!enabled ? line?.savedLabel : undefined);
+    const amount = Number(line?.amount) > 0
+      ? Number(line?.amount)
+      : !enabled && line?.savedAmount
+        ? Number(line.savedAmount)
+        : 0;
+    if (!line || !memberId || !label || amount <= 0) {
+      setLocalError("Enter the deduction label and amount before turning on monthly repeat.");
+      return;
+    }
+    setTemplateBusy((current) => [...current, String(index)]);
+    setLocalError(null);
+    try {
+      const saved = await saveOtherDeductionTemplate(memberId, {
+        template_id: line.templateId,
+        label,
+        amount,
+        active: enabled,
+      });
+      updateOtherLine(index, {
+        label: enabled ? saved.label : line.label,
+        amount: enabled ? saved.amount : line.amount,
+        repeatMonthly: saved.active,
+        templateId: saved.id,
+        savedLabel: saved.label,
+        savedAmount: saved.amount,
+      });
+    } catch (error) {
+      setLocalError(error instanceof Error ? error.message : "Could not save monthly repeat setting.");
+    } finally {
+      setTemplateBusy((current) => current.filter((key) => key !== String(index)));
+    }
+  }
+
+  async function syncRepeatingLine(index: number) {
+    const line = otherLines[index];
+    if (!line?.repeatMonthly || !line.templateId || !memberId) return;
+    const label = line.label.trim();
+    const amount = Number(line.amount);
+    if (!label || amount <= 0) return;
+    try {
+      const saved = await saveOtherDeductionTemplate(memberId, {
+        template_id: line.templateId,
+        label,
+        amount,
+        active: true,
+      });
+      updateOtherLine(index, {
+        label: saved.label,
+        amount: saved.amount,
+        templateId: saved.id,
+        savedLabel: saved.label,
+        savedAmount: saved.amount,
+      });
+    } catch (error) {
+      setLocalError(error instanceof Error ? error.message : "Could not update the recurring deduction.");
+    }
+  }
+
+  async function setSavingsDefault() {
+    const amount = Number(contribution);
+    if (!memberId || !amount || hasContributionDefault) return;
+    setSavingDefault(true);
+    setLocalError(null);
+    try {
+      await form.setContributionDefault(memberId, amount, month);
+      setDefaultWasSet(true);
+    } catch (error) {
+      setLocalError(error instanceof Error ? error.message : "Could not set monthly savings default.");
+    } finally {
+      setSavingDefault(false);
+    }
   }
 
   function submit() {
@@ -338,6 +477,16 @@ export default function DeductionForm({
             onChange={(e) => setContribution(e.target.value)}
             placeholder="0.00"
           />
+          {memberId && !isConflicted && (
+            <button
+              type="button"
+              disabled={hasContributionDefault || savingDefault || Number(contribution) <= 0}
+              onClick={() => void setSavingsDefault()}
+              title={hasContributionDefault ? "This member's monthly savings default is already set" : undefined}
+            >
+              {savingDefault ? "Saving…" : hasContributionDefault ? "Default set" : "Set as default"}
+            </button>
+          )}
         </>
       ) : (
         <p style={{ color: "#666", fontSize: 14 }}>
@@ -392,6 +541,7 @@ export default function DeductionForm({
                 aria-label={`Other deduction ${index + 1} label`}
                 value={line.label}
                 onChange={(e) => updateOtherLine(index, { label: e.target.value })}
+                onBlur={() => void syncRepeatingLine(index)}
                 placeholder="Label, e.g. Welfare"
               />
               <input
@@ -401,8 +551,22 @@ export default function DeductionForm({
                 step="0.01"
                 value={line.amount}
                 onChange={(e) => updateOtherLine(index, { amount: e.target.value })}
+                onBlur={() => void syncRepeatingLine(index)}
                 placeholder="0.00"
               />
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className={styles.repeatSwitchInput}
+                  aria-label={`Repeat ${line.label || `other deduction ${index + 1}`} monthly`}
+                  checked={line.repeatMonthly}
+                  disabled={templateBusy.includes(String(index))}
+                  onChange={(e) => void toggleOtherRepeat(index, e.target.checked)}
+                />
+                <span className={styles.repeatSwitchTrack} aria-hidden="true" />
+                <span>Repeat monthly</span>
+              </label>
               <button
                 onClick={() => setOtherLines((current) => current.filter((_, i) => i !== index))}
               >
@@ -410,7 +574,7 @@ export default function DeductionForm({
               </button>
             </div>
           ))}
-          <button onClick={() => setOtherLines((current) => [...current, { label: "", amount: "" }])}>
+          <button onClick={() => setOtherLines((current) => [...current, { label: "", amount: "", repeatMonthly: false }])}>
             Add other deduction
           </button>
         </>
