@@ -168,7 +168,7 @@
 
 .loginPanel {
   display: grid;
-  align-items: start;
+  align-items: center;
   padding: clamp(32px, 5vh, 64px) clamp(32px, 4vw, 64px);
   border-left: 1px solid var(--border);
   background: #fff;
@@ -275,6 +275,8 @@
 
 .inputField:focus-within .floatingLabel,
 .inputField[data-filled="true"] .floatingLabel,
+.inputField:has(> input:autofill) .floatingLabel,
+.inputField:has(> input:-webkit-autofill) .floatingLabel,
 .form :global(.password-field--floating:focus-within .password-field__label),
 .form :global(.password-field--filled .password-field__label),
 .form :global(.password-field--floating:has(input:-webkit-autofill) .password-field__label) {
