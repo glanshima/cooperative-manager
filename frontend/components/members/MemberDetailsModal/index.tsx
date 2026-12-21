@@ -373,7 +373,7 @@ export default function MemberDetailsModal({
                 )}
                 {(member.login_account_status === "deactivated" || member.login_account_status === "suspended") && (
                   <button type="button" className={`btn ${styles.warningButton}`} disabled={actionLocked} onClick={() => onReactivateLogin(member)}>
-                    Activate login
+                    Reactivate login
                   </button>
                 )}
                 <span className={styles.actionDivider} aria-hidden="true" />
