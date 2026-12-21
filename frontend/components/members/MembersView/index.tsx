@@ -8,15 +8,22 @@ import MemberFilters from "../MemberFilters";
 import MemberForm from "../MemberForm";
 import MemberSearch from "../MemberSearch";
 import MemberTable from "../MemberTable";
+import styles from "./MembersView.module.css";
 
 export default function MembersView({ model }: { model: MembersPageModel }) {
   const { table, filters, contributions, details, credentials } = model;
 
   return (
-    <main className="page page--1100">
-      <div className="page-header">
-        <h1>Members</h1>
-      </div>
+    <main className={`page page--1100 ${styles.page}`}>
+      <header className={styles.pageHeader}>
+        <div>
+          <h1>Members</h1>
+          <p>Search, review, and manage cooperative member records.</p>
+        </div>
+        <button type="button" onClick={model.form.openCreate}>
+          Add member
+        </button>
+      </header>
 
       {model.feedback.error && (
         <StatusMessage tone="error">Error: {model.feedback.error}</StatusMessage>
@@ -38,12 +45,14 @@ export default function MembersView({ model }: { model: MembersPageModel }) {
         />
       )}
 
-      <section>
-        <div className="page-header" style={{ marginBottom: 12 }}>
-          <h2>Member records</h2>
-          <button type="button" onClick={model.form.openCreate}>
-            Add member
-          </button>
+      <section className={styles.directory}>
+        <div className={styles.directoryHeader}>
+          <div>
+            <h2>Member records</h2>
+            <p>
+              Use search and filters to find a member, then open their record for details and actions.
+            </p>
+          </div>
         </div>
 
         {table.listError && (
@@ -53,7 +62,7 @@ export default function MembersView({ model }: { model: MembersPageModel }) {
         <MemberSearch {...model.search} />
         <MemberFilters {...filters} />
 
-        <section style={{ marginBottom: 24, color: "#555", fontSize: 14 }}>
+        <section className={styles.resultCount} aria-live="polite">
           {table.loading ? (
             <span>Loading…</span>
           ) : (

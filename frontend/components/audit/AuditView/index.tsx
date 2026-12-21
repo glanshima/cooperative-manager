@@ -3,6 +3,7 @@ import type { AuditPageModel } from "../hooks/useAuditPage";
 import AuditDetailModal from "../AuditDetailModal";
 import AuditFilters from "../AuditFilters";
 import AuditTable from "../AuditTable";
+import introStyles from "@/components/ui/AdminPageIntro.module.css";
 
 export default function AuditView({ model }: { model: AuditPageModel }) {
   return (
@@ -15,7 +16,7 @@ export default function AuditView({ model }: { model: AuditPageModel }) {
           <a href="/admin/roles">Roles</a>
         </div>
       </div>
-      <p style={{ color: "#555", fontSize: 14 }}>
+      <p className={introStyles.description}>
         This is only reachable by staff accounts holding the <code>audit.view</code> permission -- ordinary
         members never see this page or its underlying API.
       </p>

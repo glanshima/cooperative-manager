@@ -1,0 +1,133 @@
+.page {
+  padding-bottom: 40px;
+}
+
+.pageHeader {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.pageHeader h1 {
+  margin: 0;
+  color: var(--brand-navy);
+  font-size: clamp(24px, 3vw, 30px);
+  letter-spacing: -0.025em;
+}
+
+.pageHeader p {
+  margin: 5px 0 0;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.directory {
+  margin-top: 24px;
+  padding: clamp(14px, 2vw, 22px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.directoryHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.directoryHeader h2 {
+  margin: 0;
+  color: var(--brand-navy);
+  font-size: 18px;
+}
+
+.directoryHeader p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.resultCount {
+  margin: 14px 0 10px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.resultCount strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.memberTableHead {
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.memberRow:hover {
+  background: var(--surface-muted);
+}
+
+.psn {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-align: left;
+}
+
+.identityName {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.conflict {
+  margin-top: 3px;
+  font-size: 12px;
+}
+
+.detailsCell {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.detailsButton {
+  min-height: 40px;
+}
+
+.emptyState {
+  margin: 0;
+  padding: 18px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .pageHeader,
+  .directoryHeader {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .pageHeader > button,
+  .directoryHeader > button {
+    width: 100%;
+  }
+
+  .detailsCell {
+    width: auto;
+  }
+}

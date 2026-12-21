@@ -3,12 +3,16 @@ import type { LoansPageModel } from "../hooks/useLoansPage";
 import DisburseLoanForm from "../DisburseLoanForm";
 import LoansTable from "../LoansTable";
 import LoanTypesManager from "../LoanTypesManager";
+import introStyles from "@/components/ui/AdminPageIntro.module.css";
 
 export default function LoansView({ model }: { model: LoansPageModel }) {
   return (
     <main className="page page--1100">
       <div className="page-header">
-        <h1>Loans</h1>
+        <div>
+          <h1>Loans</h1>
+          <p className={introStyles.description}>Manage loan types, disburse approved loans, and review existing loan accounts.</p>
+        </div>
       </div>
 
       {model.feedback.error && (

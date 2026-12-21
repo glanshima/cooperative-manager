@@ -10,6 +10,7 @@ import PrintableSchedule from "../PrintableSchedule";
 import ReasonDialog from "../ReasonDialog";
 import SubmitAllDrafts from "../SubmitAllDrafts";
 import type { DeductionActionKind, DeductionsPageModel } from "../hooks/useDeductionsPage";
+import styles from "./DeductionsView.module.css";
 
 const PENDING_COPY: Record<DeductionActionKind, { title: string; description: string }> = {
   submit: {
@@ -70,12 +71,12 @@ export default function DeductionsView({ model }: { model: DeductionsPageModel }
         </StatusMessage>
       )}
 
-      <div role="tablist" aria-label="Deductions view" style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+      <div role="tablist" aria-label="Deductions view" className={styles.tabs}>
         <button
           role="tab"
           aria-selected={model.tab === "enter"}
           onClick={() => model.setTab("enter")}
-          style={{ fontWeight: model.tab === "enter" ? 700 : 400 }}
+          className={styles.tab}
         >
           Enter
         </button>
@@ -83,7 +84,7 @@ export default function DeductionsView({ model }: { model: DeductionsPageModel }
           role="tab"
           aria-selected={model.tab === "ledger"}
           onClick={() => model.setTab("ledger")}
-          style={{ fontWeight: model.tab === "ledger" ? 700 : 400 }}
+          className={styles.tab}
         >
           Ledger
         </button>

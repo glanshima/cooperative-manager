@@ -2,7 +2,8 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 14px 16px;
+  min-height: 100px;
+  padding: 15px 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -26,11 +27,27 @@
 }
 
 .value {
-  font-size: 22px;
+  font-size: clamp(21px, 2vw, 25px);
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
+}
+
+.emphasis {
+  min-height: 124px;
+  padding: 18px;
+  border-color: #d5e1ef;
+  background: linear-gradient(145deg, #fff 0%, #f7faff 100%);
+}
+
+.emphasis .label {
+  color: var(--brand-navy);
+  font-weight: 600;
+}
+
+.emphasis .value {
+  font-size: clamp(23px, 2.2vw, 28px);
 }
 
 .hint {

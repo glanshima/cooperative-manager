@@ -8,11 +8,13 @@ export default function StatCard({
   value,
   hint,
   href,
+  emphasis = false,
 }: {
   label: string;
   value: ReactNode;
   hint?: ReactNode;
   href?: string;
+  emphasis?: boolean;
 }) {
   const content = (
     <>
@@ -22,12 +24,14 @@ export default function StatCard({
     </>
   );
 
+  const cardClass = `${styles.card} ${emphasis ? styles.emphasis : ""}`;
+
   if (href) {
     return (
-      <Link href={href} className={`${styles.card} ${styles.link}`}>
+      <Link href={href} className={`${cardClass} ${styles.link}`}>
         {content}
       </Link>
     );
   }
-  return <div className={styles.card}>{content}</div>;
+  return <div className={cardClass}>{content}</div>;
 }
