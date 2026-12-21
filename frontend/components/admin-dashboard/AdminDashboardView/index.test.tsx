@@ -188,7 +188,11 @@ describe("AdminDashboardView", () => {
     );
 
     expect(screen.queryByText("Members")).not.toBeInTheDocument();
-    expect(screen.queryByText("Last 6 months")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("img", {
+        name: /monthly savings and verified repayments over the last six months/i,
+      })
+    ).not.toBeInTheDocument();
     expect(screen.queryByText("Recent activity")).not.toBeInTheDocument();
   });
 
