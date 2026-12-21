@@ -9,6 +9,7 @@ import DividendSettingsSection from "../DividendSettingsSection";
 import LoanApplicationSettingsSection from "../LoanApplicationSettingsSection";
 import LoanDefaultSettingsSection from "../LoanDefaultSettingsSection";
 import ModulesSection from "../ModulesSection";
+import introStyles from "@/components/ui/AdminPageIntro.module.css";
 
 export default function SettingsView({
   model,
@@ -30,7 +31,10 @@ export default function SettingsView({
   return (
     <main className="page page--700">
       <div className="page-header">
-        <h1>Settings</h1>
+        <div>
+          <h1>Settings</h1>
+          <p className={introStyles.description}>Configure the cooperative’s available modules, contribution and loan rules, dividends, and branding.</p>
+        </div>
       </div>
 
       {model.feedback.error && (

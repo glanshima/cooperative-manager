@@ -6,6 +6,7 @@ import JournalPanel from "../JournalPanel";
 import LocksPanel from "../LocksPanel";
 import ReportsPanel from "../ReportsPanel";
 import type { CashbookPageModel, CashbookTab } from "../hooks/useCashbookPage";
+import styles from "./CashbookView.module.css";
 
 const TABS: { key: CashbookTab; label: string }[] = [
   { key: "overview", label: "Overview" },
@@ -20,7 +21,7 @@ export default function CashbookView({ model }: { model: CashbookPageModel }) {
     <main className="page page--1200">
       <div className="page-header">
         <h1>Cashbook</h1>
-        <p style={{ margin: "4px 0 0", color: "var(--text-muted)", fontSize: 14 }}>
+        <p className={styles.description}>
           Double-entry books: every movement debits one account and credits another. Savings,
           loans, fees and payroll deductions post here automatically.
         </p>
@@ -44,7 +45,7 @@ export default function CashbookView({ model }: { model: CashbookPageModel }) {
       <div
         role="tablist"
         aria-label="Cashbook view"
-        style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}
+        className={styles.tabs}
       >
         {TABS.map((tab) => (
           <button
@@ -52,7 +53,7 @@ export default function CashbookView({ model }: { model: CashbookPageModel }) {
             role="tab"
             aria-selected={model.tab === tab.key}
             onClick={() => model.setTab(tab.key)}
-            style={{ fontWeight: model.tab === tab.key ? 700 : 400 }}
+            className={styles.tab}
           >
             {tab.label}
           </button>

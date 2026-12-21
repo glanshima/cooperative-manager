@@ -2,12 +2,16 @@ import StatusMessage from "@/components/ui/StatusMessage";
 import type { AdminUsersPageModel } from "../hooks/useAdminUsersPage";
 import CreateStaffForm from "../CreateStaffForm";
 import StaffTable from "../StaffTable";
+import styles from "./AdminUsersView.module.css";
 
 export default function AdminUsersView({ model }: { model: AdminUsersPageModel }) {
   return (
     <main className="page page--1000">
       <div className="page-header">
-        <h1>Staff / Admin Users</h1>
+        <div>
+          <h1>Staff / Admin Users</h1>
+          <p className={styles.subtitle}>Manage staff accounts, member links, and assigned roles.</p>
+        </div>
         <div className="toolbar">
           <a href="/admin/offices">Offices</a>
           <a href="/admin/roles">Roles</a>
@@ -16,12 +20,9 @@ export default function AdminUsersView({ model }: { model: AdminUsersPageModel }
       </div>
 
       {model.feedback.actionError && (
-        <p style={{ color: "crimson", fontWeight: 600, display: "flex", alignItems: "center", gap: 8 }}>
-          <span>{model.feedback.actionError}</span>
-          <button onClick={model.feedback.dismissActionError} aria-label="Dismiss error" style={{ fontSize: 12 }}>
-            Dismiss
-          </button>
-        </p>
+        <StatusMessage tone="error" onDismiss={model.feedback.dismissActionError} dismissLabel="Dismiss staff account error">
+          {model.feedback.actionError}
+        </StatusMessage>
       )}
       {model.feedback.success && <StatusMessage tone="success">{model.feedback.success}</StatusMessage>}
       {model.feedback.listError && (

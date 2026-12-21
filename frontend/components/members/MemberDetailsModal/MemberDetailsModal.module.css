@@ -7,10 +7,10 @@
 .psnTag {
   width: fit-content;
   padding: 4px 8px;
-  border: 1px solid #dbe4ee;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: #f8fafc;
-  color: #334155;
+  background: var(--surface-muted);
+  color: var(--brand-navy);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -36,9 +36,9 @@
 }
 
 .financial {
-  border-color: #a7f3d0;
-  background: #ecfdf5;
-  color: #047857;
+  border-color: var(--success-border);
+  background: var(--success-soft);
+  color: var(--success);
 }
 
 .nonFinancial {
@@ -48,9 +48,9 @@
 }
 
 .loginActive {
-  border-color: #c7d2fe;
-  background: #eef2ff;
-  color: #4338ca;
+  border-color: var(--border-strong);
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 .loginOther {
@@ -60,9 +60,9 @@
 }
 
 .neutral {
-  border-color: #e2e8f0;
-  background: #f8fafc;
-  color: #475569;
+  border-color: var(--border);
+  background: var(--surface-muted);
+  color: var(--text-muted);
 }
 
 .previewTrigger {
@@ -144,13 +144,13 @@
 
 .section {
   padding: 15px 0 17px;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--border);
 }
 
 .section h3,
 .photoCard h3 {
   margin: 0 0 12px;
-  color: #475569;
+  color: var(--text-muted);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -180,7 +180,7 @@
 .field dt,
 .printSection dt {
   margin: 0 0 4px;
-  color: #64748b;
+  color: var(--text-muted);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.035em;
@@ -194,7 +194,7 @@
   gap: 6px;
   min-width: 0;
   margin: 0;
-  color: #0f172a;
+  color: var(--text);
   font-size: 14px;
   font-weight: 500;
   line-height: 1.45;

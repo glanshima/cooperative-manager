@@ -233,6 +233,7 @@ export default function AdminDashboardView({
                   <StatCard
                     label="Members"
                     value={data.members.total.toLocaleString()}
+                    emphasis
                     hint={
                       <>
                         {data.members.financial.toLocaleString()} financial ·{" "}
@@ -249,6 +250,7 @@ export default function AdminDashboardView({
                   <StatCard
                     label="Savings balance"
                     value={money(data.savings.total)}
+                    emphasis
                     hint="Confirmed savings less reversals and exit payouts"
                   />
                 )}
@@ -256,6 +258,7 @@ export default function AdminDashboardView({
                   <StatCard
                     label="Outstanding loans"
                     value={money(data.loans.outstanding)}
+                    emphasis
                     hint={
                       <>
                         {data.loans.active_count.toLocaleString()} active · includes interest
@@ -271,6 +274,7 @@ export default function AdminDashboardView({
                   <StatCard
                     label="Cash & bank"
                     value={data.cashbook.books_open ? money(data.cashbook.total) : "—"}
+                    emphasis
                     hint={
                       data.cashbook.books_open
                         ? `Cash ${money(data.cashbook.cash)} · Bank ${money(data.cashbook.bank)}`
@@ -283,6 +287,7 @@ export default function AdminDashboardView({
                   <StatCard
                     label="Dividends unpaid"
                     value={money(data.dividends.unpaid_net)}
+                    emphasis
                     hint={
                       data.dividends.last_declared_year != null
                         ? `Last declared ${data.dividends.last_declared_year} · pool ${money(

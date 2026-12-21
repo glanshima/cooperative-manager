@@ -4,6 +4,7 @@ import type { DisbursementsPageModel } from "../hooks/useDisbursementsPage";
 import DisburseDialog from "../DisburseDialog";
 import DisbursementFilters from "../DisbursementFilters";
 import DisbursementsTable from "../DisbursementsTable";
+import introStyles from "@/components/ui/AdminPageIntro.module.css";
 
 export default function DisbursementsView({ model }: { model: DisbursementsPageModel }) {
   if (model.loading) {
@@ -15,7 +16,7 @@ export default function DisbursementsView({ model }: { model: DisbursementsPageM
       <div className="page-header">
         <h1>Disburse Loans</h1>
       </div>
-      <p style={{ color: "#555" }}>
+      <p className={introStyles.description}>
         Approved loans awaiting disbursement. Disbursing sets the disbursement date to the 1st of
         this month, creates the active loan, and emails the member the full details.
       </p>

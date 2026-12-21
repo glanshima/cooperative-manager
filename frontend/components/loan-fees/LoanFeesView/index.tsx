@@ -3,6 +3,7 @@ import StatusMessage from "@/components/ui/StatusMessage";
 import type { LoanFeesPageModel } from "../hooks/useLoanFeesPage";
 import FeePaymentsTable from "../FeePaymentsTable";
 import FeeReviewPanel from "../FeeReviewPanel";
+import introStyles from "@/components/ui/AdminPageIntro.module.css";
 
 export default function LoanFeesView({ model }: { model: LoanFeesPageModel }) {
   if (model.loading && model.table.items.length === 0) {
@@ -26,7 +27,7 @@ export default function LoanFeesView({ model }: { model: LoanFeesPageModel }) {
         </StatusMessage>
       )}
 
-      <p style={{ color: "#555", marginTop: 0 }}>
+      <p className={introStyles.description}>
         Loan fees are paid separately from the loan. Verified payments here are the
         cooperative's income record; they never alter a loan's payout or balance. Application
         fees are verified in Loan Applications and are not requested again here.

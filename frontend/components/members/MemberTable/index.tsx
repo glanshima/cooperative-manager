@@ -3,6 +3,7 @@ import MemberAvatar from "@/components/ui/MemberAvatar";
 import Pagination from "@/components/ui/Pagination";
 import Table from "@/components/ui/Table";
 import { ConflictMarker } from "@/components/ui/ConflictMarker";
+import styles from "../MembersView/MembersView.module.css";
 
 export default function MemberTable({
   members,
@@ -26,27 +27,27 @@ export default function MemberTable({
   return (
     <section>
       {loading ? (
-        <p>Loading...</p>
+        <p className={styles.emptyState} role="status">Loading member records…</p>
       ) : listError ? (
-        <p>Unable to load members.</p>
+        <p className={styles.emptyState} role="alert">Unable to load members.</p>
       ) : members.length === 0 ? (
-        <p>No matching records found.</p>
+        <p className={styles.emptyState}>No matching records found.</p>
       ) : (
         <>
           <Table>
             <thead>
-              <tr style={{ textAlign: "left", borderBottom: "2px solid #333" }}>
-                <th>PSN</th>
-                <th>Name</th>
-                <th></th>
+              <tr className={styles.memberTableHead}>
+                <th scope="col">PSN</th>
+                <th scope="col">Name</th>
+                <th scope="col" aria-label="Actions"></th>
               </tr>
             </thead>
             <tbody>
               {members.map((m) => (
-                <tr key={m.id} style={{ borderBottom: "1px solid #eee" }}>
-                  <td>{m.psn?.replace("MCT-", "") ?? ""}</td>
+                <tr key={m.id} className={styles.memberRow}>
+                  <td className={styles.psn}>{m.psn?.replace(/^MCT-/, "") ?? "—"}</td>
                   <td>
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    <span className={styles.identity}>
                       <MemberAvatar
                         memberId={m.id}
                         hasPhoto={m.has_photo}
@@ -54,20 +55,20 @@ export default function MemberTable({
                         name={m.name}
                         size={28}
                       />
-                      {m.name}
+                      <span className={styles.identityName}>{m.name}</span>
                     </span>
                     {/* A conflicted member's record stays in the list --
                         this officer just isn't the one who may change it. */}
                     {m.conflicted && (
-                      <div style={{ fontSize: 12 }}>
+                      <div className={styles.conflict}>
                         <ConflictMarker />
                       </div>
                     )}
                   </td>
                   {/* The rest of the record, and every action on it, lives in
                       the details modal behind this link. */}
-                  <td>
-                    <button type="button" className="link-button" onClick={() => onOpenDetails(m)}>
+                  <td className={styles.detailsCell}>
+                    <button type="button" className={`btn btn-secondary ${styles.detailsButton}`} onClick={() => onOpenDetails(m)}>
                       Details
                     </button>
                   </td>
