@@ -1,4 +1,4 @@
-/* Member dashboard: navy sidebar on wide screens, a sticky top bar and a
+/* Member dashboard: navy navigation on large screens, a sticky top bar and a
    bottom tab bar on phones. Cards borrow the app's tokens; every figure
    comes from the member's own reads, never re-derived here. */
 
@@ -73,6 +73,12 @@
 
 .navIcon {
   flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+}
+
+.navLabel {
+  min-width: 0;
 }
 
 .main {
@@ -206,8 +212,8 @@
 }
 
 .statCardLoans {
-  background: #eaf8ee;
-  border-color: #c7ecd2;
+  background: #f1f5fa;
+  border-color: #dce4ee;
 }
 
 .statIcon {
@@ -222,7 +228,7 @@
 }
 
 .statCardLoans .statIcon {
-  color: var(--success);
+  color: var(--brand-navy);
 }
 
 .statBody {
@@ -320,6 +326,53 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
+}
+
+.contributionSummary {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+
+.contributionSummary strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.contributionAmount {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.contributionAmount strong {
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.contributionAmount span,
+.contributionMuted {
+  color: var(--text-muted);
+}
+
+.contributionPending {
+  margin: 8px 0 0;
+  color: var(--warning);
+  font-size: 13px;
+}
+
+.contributionHistory {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.contributionHistory li {
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
 }
 
 .panelHead {
@@ -456,7 +509,7 @@
 }
 
 .barLoans {
-  background: var(--success);
+  background: var(--brand-navy);
 }
 
 .compareFoot {
@@ -673,7 +726,53 @@
   display: none;
 }
 
-@media (max-width: 899px) {
+/* Tablet member navigation: retain all four destinations in a compact rail. */
+@media (min-width: 768px) and (max-width: 1024px) {
+  .sidebar {
+    width: 72px;
+    gap: 14px;
+    padding: 18px 8px;
+  }
+
+  .sidebarBrand,
+  .tagline {
+    display: none;
+  }
+
+  .navList {
+    gap: 8px;
+  }
+
+  .navLink {
+    justify-content: center;
+    width: 52px;
+    min-height: 52px;
+    margin: 0 auto;
+    padding: 8px;
+  }
+
+  .navLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .main {
+    margin-left: 72px;
+  }
+
+  .content {
+    padding-bottom: 40px;
+  }
+}
+
+@media (max-width: 767px) {
   .sidebar {
     display: none;
   }

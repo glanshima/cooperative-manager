@@ -5,27 +5,26 @@
 :root {
   color-scheme: light;
 
-  /* Brand palette (cooperative identity first, Koperra accent). */
+  /* Cooperative shell and interaction palette. Product attribution remains
+     in the branding components; positive green is reserved for status. */
   --brand-navy: #082b59;
   --brand-navy-dark: #061d3d;
   --brand-blue: #0876c9;
   --brand-blue-dark: #0665ac;
-  --brand-green: #16b84a;
-  --brand-lime: #79e21a;
+  --brand-green: #128a3a;
   --brand-text: #102a4c;
-  --brand-muted: #60748c;
-  --brand-gradient: linear-gradient(115deg, #082b59 0%, #0876c9 48%, #16b84a 100%);
-  --brand-gradient-green: linear-gradient(115deg, #16b84a 0%, #79e21a 100%);
+  --brand-muted: #596d85;
 
   /* Semantic surfaces, borders and text. */
+  --canvas: #f4f7fb;
   --surface: #ffffff;
-  --surface-muted: #f6f8fb;
-  --surface-sunken: #eef2f7;
-  --border: #d8e0ea;
+  --surface-muted: #f8fafc;
+  --surface-sunken: var(--canvas);
+  --border: #dce4ee;
   --border-strong: #b9c5d4;
   --text: var(--brand-text);
   --text-muted: var(--brand-muted);
-  --text-subtle: #7d8fa5;
+  --text-subtle: #596d85;
 
   /* Actions and status. */
   --primary: var(--brand-blue);
@@ -35,9 +34,9 @@
   --success-soft: #e5f7ec;
   --success-border: #a7dfba;
   --warning: #b45309;
-  --warning-soft: #fdf1e0;
+  --warning-soft: #fef3c7;
   --danger: #b3261e;
-  --danger-soft: #fdecea;
+  --danger-soft: #fee2e2;
   --danger-border: #f0b4af;
   --danger-hover: #931f19;
 
@@ -75,7 +74,7 @@ body {
   font-family: var(--font-sans);
   line-height: 1.45;
   color: var(--text);
-  background: var(--surface);
+  background: var(--canvas);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -579,15 +578,23 @@ textarea {
 }
 
 .data-table th {
+  padding: 10px 12px;
+  background: var(--surface-muted);
   color: var(--text-muted);
   font-size: 13px;
   font-weight: 600;
   text-align: left;
+  vertical-align: middle;
 }
 
 .data-table th,
 .data-table td {
   border-bottom: 1px solid var(--border);
+}
+
+.data-table td {
+  padding: 10px 12px;
+  vertical-align: middle;
 }
 
 @media (max-width: 640px) {
