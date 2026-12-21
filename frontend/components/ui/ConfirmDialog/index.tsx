@@ -33,7 +33,7 @@ export default function ConfirmDialog({
     >
       <p style={{ margin: "0 0 12px 0" }}>{message}</p>
       {error && (
-        <p role="alert" style={{ margin: "0 0 12px 0", color: "#a33", fontSize: 14 }}>
+        <p role="alert" style={{ margin: "0 0 12px 0", color: "var(--danger)", fontSize: 14 }}>
           {error}
         </p>
       )}

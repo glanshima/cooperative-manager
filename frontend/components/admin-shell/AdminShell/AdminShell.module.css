@@ -7,7 +7,7 @@
   min-width: 0;
 }
 
-@media (min-width: 901px) {
+@media (min-width: 1025px) {
   .content {
     margin-left: var(--sidebar-width, 264px);
   }

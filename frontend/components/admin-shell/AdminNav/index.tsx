@@ -34,9 +34,9 @@ export default function AdminNav() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-  // Below 900px the sidebar is an off-canvas drawer, so the bell rides in the
-  // top bar instead; above it, it shares the brand row with the wordmark.
-  const drawerNav = useMediaQuery("(max-width: 900px)");
+  // At tablet and phone widths the sidebar is an off-canvas drawer, so the
+  // bell rides in the top bar; above that, it shares the brand row.
+  const drawerNav = useMediaQuery("(max-width: 1024px)");
 
   const activeGroupLabel = items.find(
     (item) => item.kind === "group" && item.children.some((child) => pathname === child.href)

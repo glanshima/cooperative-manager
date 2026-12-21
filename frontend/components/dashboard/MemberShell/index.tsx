@@ -40,8 +40,8 @@ export default function MemberShell({
   children: ReactNode;
 }) {
   // The brand lives in the sidebar on wide screens and in the top bar on
-  // phones, never both, so the cooperative's name is announced once.
-  const compact = useMediaQuery("(max-width: 899px)");
+  // tablet and phone widths, never both, so it is announced once.
+  const compact = useMediaQuery("(max-width: 1024px)");
   const pathname = usePathname();
   const identity = member?.name ?? userDisplayName(user);
   const psn = member?.psn?.replace(/^MCT-/, "");
@@ -69,7 +69,9 @@ export default function MemberShell({
                     <span className={styles.navIcon}>
                       <DashboardIcon name={section.icon} />
                     </span>
-                    {section.label}
+                    <span className={styles.navLabel} title={section.label}>
+                      {section.label}
+                    </span>
                   </Link>
                 </li>
               );

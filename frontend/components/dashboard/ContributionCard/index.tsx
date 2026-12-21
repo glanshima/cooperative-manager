@@ -13,13 +13,7 @@ import {
   getMySavings,
   MemberSavings,
 } from "@/lib/api/contributions";
-
-const cardStyle = {
-  border: "1px solid #ddd",
-  borderRadius: 8,
-  padding: 16,
-  marginTop: 24,
-} as const;
+import styles from "../dashboard.module.css";
 
 export default function ContributionCard({ member }: { member: Member }) {
   const [requests, setRequests] = useState<ContributionChangeRequest[]>([]);
@@ -76,11 +70,11 @@ export default function ContributionCard({ member }: { member: Member }) {
   // What payroll has actually remitted for this member, confirmed records
   // only -- the figure they can reconcile against their own payslips.
   const savingsSummary = savings ? (
-    <p style={{ margin: "0 0 12px", fontSize: 14 }}>
-      <strong style={{ fontSize: 20 }}>{moneyText(visible.savings, savings.savings_balance)}</strong>{" "}
+    <p className={styles.contributionSummary}>
+      <strong>{moneyText(visible.savings, savings.savings_balance)}</strong>{" "}
       saved so far
       {savings.months_contributed > 0 && (
-        <span style={{ color: "#666" }}>
+        <span className={styles.contributionMuted}>
           {" "}
           · across {savings.months_contributed} month{savings.months_contributed === 1 ? "" : "s"}
         </span>
@@ -122,13 +116,13 @@ export default function ContributionCard({ member }: { member: Member }) {
 
   if (!isFinancial) {
     return (
-      <section style={cardStyle}>
+      <section className={styles.panel} style={{ marginTop: 24 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <h2 style={{ marginTop: 0 }}>Monthly savings</h2>
           <VisibilityEye category="savings" label="savings" />
         </div>
         {savingsSummary}
-        <p style={{ color: "#666", marginBottom: 0 }}>
+        <p className={styles.panelNote}>
           Non-financial members don&apos;t have a monthly savings amount. Anything you owe is
           recorded by an officer as a separate deduction.
         </p>
@@ -137,24 +131,24 @@ export default function ContributionCard({ member }: { member: Member }) {
   }
 
   return (
-    <section style={cardStyle}>
+    <section className={styles.panel} style={{ marginTop: 24 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
         <h2 style={{ marginTop: 0 }}>Monthly savings</h2>
         <VisibilityEye category="savings" label="savings" />
       </div>
       {savingsSummary}
-      <div style={{ display: "flex", alignItems: "baseline", gap: 12, marginBottom: 12 }}>
+      <div className={styles.contributionAmount}>
         {amount ? (
           <>
-            <span style={{ fontSize: 24, fontWeight: 600 }}>{moneyText(visible.savings, amount)}</span>
-            <span style={{ fontSize: 12, color: "#666" }}>per month</span>
+            <strong>{moneyText(visible.savings, amount)}</strong>
+            <span>per month</span>
           </>
         ) : (
-          <span style={{ fontSize: 20, fontWeight: 600, color: "#666" }}>Not yet set</span>
+          <span><strong>Not yet set</strong></span>
         )}
       </div>
       {!amount && (
-        <p style={{ color: "#666", marginTop: 0 }}>
+        <p className={styles.panelNote}>
           You do not have a monthly savings amount yet. You can request an initial amount.
         </p>
       )}
@@ -169,7 +163,7 @@ export default function ContributionCard({ member }: { member: Member }) {
       </div>
 
       {pending && (
-        <p style={{ color: "#8a6d00", marginTop: 8 }}>
+        <p className={styles.contributionPending}>
           Your request to move to {moneyText(visible.savings, pending.requested_amount)} is pending
           review. An officer will approve or reject it; an approved amount applies from next month.
         </p>
@@ -200,9 +194,9 @@ export default function ContributionCard({ member }: { member: Member }) {
       )}
 
       {requests.length > 0 && (
-        <ul style={{ margin: "12px 0 0 0", padding: 0, listStyle: "none", fontSize: 13, color: "#555" }}>
+        <ul className={styles.contributionHistory}>
           {requests.slice(0, 5).map((r) => (
-            <li key={r.id} style={{ padding: "4px 0", borderTop: "1px solid #eee" }}>
+            <li key={r.id}>
               {r.current_amount == null ? "Not set" : moneyText(visible.savings, r.current_amount)}{" "}
               → {moneyText(visible.savings, r.requested_amount)} · <strong>{r.status}</strong>
               {r.status === "approved" && r.effective_from && ` · from ${r.effective_from}`}
