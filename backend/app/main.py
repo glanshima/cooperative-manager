@@ -34,10 +34,18 @@ load_dotenv()
 app = FastAPI(title="MACT Cooperative Manager API", version="0.1.0")
 
 allowed_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000").split(",")
+# The frontend preview deployments need to call the shared production API.
+# Restrict the regex to this Vercel project and team domain so unrelated
+# Vercel sites cannot gain cross-origin access.
+frontend_preview_origin = (
+    r"^https://cooperative-manager-boi2-[a-z0-9-]+-gandepuun-"
+    r"lanshimas-projects\.vercel\.app$"
+)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
+    allow_origin_regex=frontend_preview_origin,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
