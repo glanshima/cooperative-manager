@@ -76,6 +76,12 @@ PERMISSION_CATALOGUE = [
     ("refund.transfer_reconcile", "Refunds", "Reconcile an external refund transfer outcome"),
     ("refund.settle", "Refunds", "Settle an evidenced successful refund transfer"),
     ("refund.recovery", "Refunds", "Manage refund recovery authorizations and receipts"),
+    ("refund.case_verify", "Refunds", "Independently verify refund cases"),
+    ("refund.recovery_authorize", "Refunds", "Independently authorize recovery cases"),
+    ("refund.recovery_receipt_verify", "Refunds", "Independently verify recovery receipts"),
+    ("refund.recovery_post", "Refunds", "Post verified recovery receipts through accounting controls"),
+    ("refund.reverse", "Refunds", "Authorize and record refund settlement reversals"),
+    ("refund.configuration_manage", "Refunds", "Manage versioned cooperative refund configuration"),
 
     # Administration
     ("admin.user_manage", "Administration", "Create, update, suspend or deactivate user accounts"),
