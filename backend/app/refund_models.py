@@ -415,3 +415,46 @@ class RefundConfigurationEvent(Base):
     actor_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     reason = Column(Text, nullable=False)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class RefundSettlementAllocation(Base):
+    """Exact-source allocation of a successful external refund; immutable."""
+    __tablename__ = "refund_settlement_allocations"
+    __table_args__ = (
+        CheckConstraint(
+            "(payroll_line_id IS NOT NULL AND loan_repayment_id IS NULL) OR "
+            "(payroll_line_id IS NULL AND loan_repayment_id IS NOT NULL)",
+            name="ck_refund_settlement_allocation_exact_source",
+        ),
+        CheckConstraint("amount > 0 AND principal_amount >= 0 AND interest_amount >= 0 AND other_amount >= 0",
+                        name="ck_refund_settlement_allocation_nonnegative"),
+        CheckConstraint("amount = principal_amount + interest_amount + other_amount",
+                        name="ck_refund_settlement_allocation_balanced"),
+        UniqueConstraint("settlement_id", name="uq_refund_settlement_allocation_once"),
+    )
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    settlement_id = Column(UUID(as_uuid=True), ForeignKey("refund_settlements.id", ondelete="RESTRICT"), nullable=False)
+    payroll_line_id = Column(UUID(as_uuid=True), ForeignKey("payroll_deduction_lines.id", ondelete="RESTRICT"), nullable=True)
+    loan_repayment_id = Column(UUID(as_uuid=True), ForeignKey("loan_repayments.id", ondelete="RESTRICT"), nullable=True)
+    amount = Column(Numeric(14, 2), nullable=False)
+    principal_amount = Column(Numeric(14, 2), nullable=False, default=0)
+    interest_amount = Column(Numeric(14, 2), nullable=False, default=0)
+    other_amount = Column(Numeric(14, 2), nullable=False, default=0)
+    allocation_snapshot = Column(JSONType, nullable=False)
+    source_snapshot = Column(JSONType, nullable=False)
+    created_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class RefundRecoveryAllocation(Base):
+    """Recovery receipt allocation to the exact original refund allocation."""
+    __tablename__ = "refund_recovery_allocations"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_refund_recovery_allocation_positive"),
+        UniqueConstraint("receipt_id", "settlement_allocation_id", name="uq_refund_recovery_allocation_target"),
+    )
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    receipt_id = Column(UUID(as_uuid=True), ForeignKey("refund_recovery_receipts.id", ondelete="RESTRICT"), nullable=False)
+    settlement_allocation_id = Column(UUID(as_uuid=True), ForeignKey("refund_settlement_allocations.id", ondelete="RESTRICT"), nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
