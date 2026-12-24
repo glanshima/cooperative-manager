@@ -315,3 +315,103 @@ class RefundEvent(Base):
     reason = Column(Text, nullable=True)
     payload = Column(JSONType, nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class RefundApprovalDecision(Base):
+    """Immutable approval decision; one row per independent approver/action."""
+    __tablename__ = "refund_approval_decisions"
+    __table_args__ = (
+        UniqueConstraint("case_id", "approver_user_id", "decision_stage", name="uq_refund_case_approver_stage"),
+        CheckConstraint("decision IN ('approved', 'rejected')", name="ck_refund_approval_decision"),
+        CheckConstraint("decision_stage IN ('verification', 'approval')", name="ck_refund_approval_stage"),
+    )
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    case_id = Column(UUID(as_uuid=True), ForeignKey("refund_cases.id", ondelete="RESTRICT"), nullable=False)
+    decision_stage = Column(String(24), nullable=False)
+    decision = Column(String(16), nullable=False)
+    approver_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    amount_snapshot = Column(Numeric(14, 2), nullable=False)
+    configuration_version_id = Column(UUID(as_uuid=True), ForeignKey("refund_configuration_versions.id", ondelete="RESTRICT"), nullable=False)
+    reason = Column(Text, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class RefundTransferEvent(Base):
+    """Append-only transfer state history; attempts themselves are never overwritten away."""
+    __tablename__ = "refund_transfer_events"
+    __table_args__ = (Index("ix_refund_transfer_events_attempt", "transfer_attempt_id", "created_at"),)
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    transfer_attempt_id = Column(UUID(as_uuid=True), ForeignKey("refund_transfer_attempts.id", ondelete="RESTRICT"), nullable=False)
+    prior_state = Column(String(32), nullable=True)
+    new_state = Column(String(32), nullable=False)
+    actor_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    reason = Column(Text, nullable=False)
+    evidence_reference = Column(Text, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class RefundRecoveryAttempt(Base):
+    """An immutable, individually evidenced recovery collection attempt."""
+    __tablename__ = "refund_recovery_attempts"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_refund_recovery_attempt_amount_positive"),
+        UniqueConstraint("idempotency_key", name="uq_refund_recovery_attempt_idempotency"),
+    )
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    recovery_id = Column(UUID(as_uuid=True), ForeignKey("refund_recoveries.id", ondelete="RESTRICT"), nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)
+    idempotency_key = Column(String(128), nullable=False)
+    state = Column(String(24), nullable=False, default="prepared")
+    provider_reference = Column(String(128), nullable=True)
+    evidence_reference = Column(Text, nullable=True)
+    created_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class RefundRecoveryPosting(Base):
+    """Verified receipt posting/reversal linkage; posting is distinct from receipt reporting."""
+    __tablename__ = "refund_recovery_postings"
+    __table_args__ = (
+        UniqueConstraint("receipt_id", name="uq_refund_recovery_posting_receipt"),
+        CheckConstraint("amount > 0", name="ck_refund_recovery_posting_amount_positive"),
+    )
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    receipt_id = Column(UUID(as_uuid=True), ForeignKey("refund_recovery_receipts.id", ondelete="RESTRICT"), nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)
+    cashbook_entry_id = Column(UUID(as_uuid=True), ForeignKey("cashbook_entries.id", ondelete="RESTRICT"), nullable=True)
+    state = Column(String(24), nullable=False, default="pending")
+    posted_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    posted_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class RefundReversal(Base):
+    """Explicit correction/reversal record; original financial history is retained."""
+    __tablename__ = "refund_reversals"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_refund_reversal_amount_positive"),
+        UniqueConstraint("original_settlement_id", "reversal_sequence", name="uq_refund_reversal_sequence"),
+    )
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    original_settlement_id = Column(UUID(as_uuid=True), ForeignKey("refund_settlements.id", ondelete="RESTRICT"), nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)
+    reversal_sequence = Column(Integer, nullable=False)
+    reason = Column(Text, nullable=False)
+    cashbook_entry_id = Column(UUID(as_uuid=True), ForeignKey("cashbook_entries.id", ondelete="RESTRICT"), nullable=True)
+    state = Column(String(24), nullable=False, default="pending")
+    created_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    approved_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class RefundConfigurationEvent(Base):
+    """Immutable configuration lifecycle and activation audit."""
+    __tablename__ = "refund_configuration_events"
+    __table_args__ = (Index("ix_refund_config_events_version", "configuration_version_id", "created_at"),)
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    configuration_version_id = Column(UUID(as_uuid=True), ForeignKey("refund_configuration_versions.id", ondelete="RESTRICT"), nullable=False)
+    prior_status = Column(String(24), nullable=True)
+    new_status = Column(String(24), nullable=False)
+    actor_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    reason = Column(Text, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
