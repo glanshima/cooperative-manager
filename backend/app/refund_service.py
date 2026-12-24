@@ -117,6 +117,8 @@ def available_capacity(capacity):
     e = money(capacity.verified_excess)
     s = money(capacity.successful_exposure)
     h = money(capacity.protected_hold)
+    # protected_hold is the aggregate of active and suspended reservations.
+    # It is subtracted once here; do not subtract reservation rows again.
     remaining = e - s - h
     if remaining < ZERO:
         capacity.blocked = True
