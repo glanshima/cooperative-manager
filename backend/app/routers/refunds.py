@@ -253,7 +253,7 @@ def create_refund_case(
         created_by_user_id=current_user.id,
     )
     db.add(reservation)
-    capacity.protected_hold = held + amount
+    capacity.protected_hold = service.money(capacity.protected_hold) + amount
     capacity.version += 1
     db.add(rm.RefundEvent(entity_type="refund_case", entity_id=case.id,
                           event_type="refund.case.created", actor_user_id=current_user.id,
