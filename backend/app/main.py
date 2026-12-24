@@ -27,7 +27,9 @@ from .routers import (
     cashbook,
     dividends,
     dashboard,
+    refunds,
 )
+from . import refund_models  # register refund tables before create_all()
 
 load_dotenv()
 
@@ -75,6 +77,7 @@ app.include_router(notifications.router)
 app.include_router(cashbook.router)
 app.include_router(dividends.router)
 app.include_router(dashboard.router)
+app.include_router(refunds.router)
 
 
 @app.get("/api/health")
