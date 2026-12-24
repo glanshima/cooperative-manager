@@ -199,6 +199,8 @@ class RefundCase(Base):
         CheckConstraint("requested_amount > 0", name="ck_refund_case_requested_positive"),
         Index("ix_refund_case_member_status", "member_id", "status"),
         ForeignKeyConstraint(["revision_source_id", "capacity_id"], ["refund_revision_sources.id", "refund_revision_sources.capacity_id"], name="fk_refund_case_revision_source_capacity"),
+        ForeignKeyConstraint(["capacity_id", "member_id"], ["refund_source_capacities.id", "refund_source_capacities.member_id"], name="fk_refund_case_capacity_member"),
+        UniqueConstraint("id", "capacity_id", name="uq_refund_case_id_capacity"),
     )
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     member_id = Column(UUID(as_uuid=True), ForeignKey("members.id", ondelete="RESTRICT"), nullable=False)
@@ -220,7 +222,11 @@ class RefundCase(Base):
 
 class RefundReservation(Base):
     __tablename__ = "refund_reservations"
-    __table_args__ = (CheckConstraint("amount > 0", name="ck_refund_reservation_amount_positive"),)
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_refund_reservation_amount_positive"),
+        UniqueConstraint("id", "case_id", name="uq_refund_reservation_id_case"),
+        ForeignKeyConstraint(["case_id", "capacity_id"], ["refund_cases.id", "refund_cases.capacity_id"], name="fk_refund_reservation_case_capacity"),
+    )
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     case_id = Column(UUID(as_uuid=True), ForeignKey("refund_cases.id", ondelete="RESTRICT"), nullable=False)
     capacity_id = Column(UUID(as_uuid=True), ForeignKey("refund_source_capacities.id", ondelete="RESTRICT"), nullable=False)
@@ -237,6 +243,7 @@ class RefundTransferAttempt(Base):
     __table_args__ = (
         UniqueConstraint("idempotency_key", name="uq_refund_transfer_idempotency"),
         CheckConstraint("amount > 0", name="ck_refund_transfer_amount_positive"),
+        ForeignKeyConstraint(["reservation_id", "case_id"], ["refund_reservations.id", "refund_reservations.case_id"], name="fk_refund_transfer_reservation_case"),
     )
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     case_id = Column(UUID(as_uuid=True), ForeignKey("refund_cases.id", ondelete="RESTRICT"), nullable=False)
