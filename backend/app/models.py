@@ -2112,6 +2112,7 @@ class SavingsEntryType(str, enum.Enum):
     # cooperative, and the balance returned to them in cash.
     EXIT_OFFSET = "exit_offset"
     EXIT_PAYOUT = "exit_payout"
+    REFUND_PAYOUT = "refund_payout"
 
 
 class SavingsEntry(Base):
@@ -2147,6 +2148,12 @@ class SavingsEntry(Base):
         UUID(as_uuid=True),
         ForeignKey("member_settlements.id", ondelete="CASCADE"),
         nullable=True,
+    )
+    refund_settlement_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("refund_settlements.id", ondelete="RESTRICT"),
+        nullable=True,
+        unique=True,
     )
 
     posted_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
@@ -2279,6 +2286,9 @@ class CashbookEntrySource(str, enum.Enum):
     YEAR_CLOSE = "year_close"
     DIVIDEND_DECLARATION = "dividend_declaration"
     DIVIDEND_PAYMENT = "dividend_payment"
+    REFUND_SETTLEMENT = "refund_settlement"
+    REFUND_RECOVERY = "refund_recovery"
+    REFUND_REVERSAL = "refund_reversal"
 
 
 class CashbookAccount(Base):
