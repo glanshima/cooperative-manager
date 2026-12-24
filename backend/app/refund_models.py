@@ -285,7 +285,7 @@ class RefundRecovery(Base):
     reason = Column(Text, nullable=False)
     status = Column(String(24), nullable=False, default="authorized")
     created_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
-    authorized_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    authorized_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
