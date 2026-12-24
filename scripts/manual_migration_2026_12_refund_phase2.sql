@@ -282,3 +282,57 @@ CREATE TABLE IF NOT EXISTS refund_configuration_events (
 );
 CREATE INDEX IF NOT EXISTS ix_refund_config_events_version
     ON refund_configuration_events(configuration_version_id, created_at);
+
+-- Refund source allocations and cooperative ledger event types.
+ALTER TABLE refund_recoveries ALTER COLUMN authorized_by_user_id DROP NOT NULL;
+
+DO $$ BEGIN
+    ALTER TYPE cashbookentrysource ADD VALUE IF NOT EXISTS 'refund_settlement';
+    ALTER TYPE cashbookentrysource ADD VALUE IF NOT EXISTS 'refund_recovery';
+    ALTER TYPE cashbookentrysource ADD VALUE IF NOT EXISTS 'refund_reversal';
+EXCEPTION WHEN undefined_object THEN
+    RAISE EXCEPTION 'cashbookentrysource enum is missing; verify base schema before refund migration';
+END $$;
+
+DO $$ BEGIN
+    ALTER TYPE savingsentrytype ADD VALUE IF NOT EXISTS 'refund_payout';
+EXCEPTION WHEN undefined_object THEN
+    RAISE EXCEPTION 'savingsentrytype enum is missing; verify base schema before refund migration';
+END $$;
+
+ALTER TABLE savings_entries
+    ADD COLUMN IF NOT EXISTS refund_settlement_id UUID NULL
+    REFERENCES refund_settlements(id) ON DELETE RESTRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_savings_entries_refund_settlement
+    ON savings_entries(refund_settlement_id) WHERE refund_settlement_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS refund_settlement_allocations (
+    id UUID PRIMARY KEY,
+    settlement_id UUID NOT NULL UNIQUE REFERENCES refund_settlements(id) ON DELETE RESTRICT,
+    payroll_line_id UUID NULL REFERENCES payroll_deduction_lines(id) ON DELETE RESTRICT,
+    loan_repayment_id UUID NULL REFERENCES loan_repayments(id) ON DELETE RESTRICT,
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    principal_amount NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (principal_amount >= 0),
+    interest_amount NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (interest_amount >= 0),
+    other_amount NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (other_amount >= 0),
+    allocation_snapshot JSONB NOT NULL,
+    source_snapshot JSONB NOT NULL,
+    created_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT ck_refund_settlement_allocation_exact_source CHECK (
+      (payroll_line_id IS NOT NULL AND loan_repayment_id IS NULL)
+      OR (payroll_line_id IS NULL AND loan_repayment_id IS NOT NULL)
+    ),
+    CONSTRAINT ck_refund_settlement_allocation_balanced CHECK (
+      amount = principal_amount + interest_amount + other_amount
+    )
+);
+
+CREATE TABLE IF NOT EXISTS refund_recovery_allocations (
+    id UUID PRIMARY KEY,
+    receipt_id UUID NOT NULL REFERENCES refund_recovery_receipts(id) ON DELETE RESTRICT,
+    settlement_allocation_id UUID NOT NULL REFERENCES refund_settlement_allocations(id) ON DELETE RESTRICT,
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_refund_recovery_allocation_target UNIQUE (receipt_id, settlement_allocation_id)
+);
