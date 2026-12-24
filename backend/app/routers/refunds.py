@@ -574,26 +574,40 @@ def record_refund_transfer_outcome(
         principal = interest = other = Decimal("0.00")
         source_facts = service.resolve_source(db, capacity.source_kind,
                                                payroll_line_id or loan_repayment_id)
-        if capacity.source_kind == rm.RefundSourceKind.LOAN_REPAYMENT.value:
+        category = source_facts["category"]
+        if category in {"loan_repayment", "loan_arrears"}:
             if not {"principal_amount", "interest_amount", "snapshot_reference"}.issubset(snapshot):
                 case.status = rm.RefundCaseStatus.MANUAL_REVIEW.value
                 capacity.blocked = True
-                capacity.block_reason = "Exact loan principal/interest allocation snapshot unavailable at settlement."
+                capacity.block_reason = "Exact transaction-linked loan principal/interest allocation snapshot unavailable."
+                db.commit()
                 raise HTTPException(409, capacity.block_reason)
             principal = service.money(snapshot["principal_amount"])
             interest = service.money(snapshot["interest_amount"])
-            total = principal + interest
-            if total != service.money(capacity.source_amount) or service.money(attempt.amount) != total:
-                raise HTTPException(409, "Partial loan settlement requires an exact independently approved allocation; manual review required.")
-        elif source_facts["category"] == "other":
+            if principal + interest != service.money(capacity.source_amount) or service.money(attempt.amount) != principal + interest:
+                case.status = rm.RefundCaseStatus.MANUAL_REVIEW.value
+                capacity.blocked = True
+                capacity.block_reason = "Partial loan refund has no exact independently approved principal/interest allocation; manual review required."
+                db.commit()
+                raise HTTPException(409, capacity.block_reason)
+        elif category == "monthly_contribution":
+            savings_amount = service.money(attempt.amount)
+        elif category == "other":
             other = service.money(attempt.amount)
+        else:
+            case.status = rm.RefundCaseStatus.MANUAL_REVIEW.value
+            capacity.blocked = True
+            capacity.block_reason = "Unsupported payroll deduction category; manual review required."
+            db.commit()
+            raise HTTPException(409, capacity.block_reason)
         allocation = rm.RefundSettlementAllocation(
             settlement_id=settlement.id, payroll_line_id=payroll_line_id,
             loan_repayment_id=loan_repayment_id, amount=attempt.amount,
             principal_amount=principal, interest_amount=interest, other_amount=other,
+            savings_amount=savings_amount,
             allocation_snapshot=snapshot,
             source_snapshot={"kind": capacity.source_kind, "source_id": str(payroll_line_id or loan_repayment_id),
-                             "category": source_facts["category"], "source_amount": str(capacity.source_amount),
+                             "category": category, "source_amount": str(capacity.source_amount),
                              "member_id": str(capacity.member_id), "loan_id": str(source_facts["loan_id"]) if source_facts["loan_id"] else None},
             created_by_user_id=current_user.id,
         )
