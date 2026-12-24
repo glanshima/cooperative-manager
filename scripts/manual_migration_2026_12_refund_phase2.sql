@@ -336,3 +336,14 @@ CREATE TABLE IF NOT EXISTS refund_recovery_allocations (
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_refund_recovery_allocation_target UNIQUE (receipt_id, settlement_allocation_id)
 );
+
+-- The allocation must distinguish savings liability from loan principal,
+-- loan interest and other payroll liabilities.
+ALTER TABLE refund_settlement_allocations
+    ADD COLUMN IF NOT EXISTS savings_amount NUMERIC(14,2) NOT NULL DEFAULT 0
+    CHECK (savings_amount >= 0);
+ALTER TABLE refund_settlement_allocations
+    DROP CONSTRAINT IF EXISTS ck_refund_settlement_allocation_balanced;
+ALTER TABLE refund_settlement_allocations
+    ADD CONSTRAINT ck_refund_settlement_allocation_balanced
+    CHECK (amount = principal_amount + interest_amount + other_amount + savings_amount);
