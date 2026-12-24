@@ -1073,3 +1073,88 @@ def cash_register(
             )
         )
     return rows
+
+
+def post_refund_settlement(
+    db: Session,
+    *,
+    settlement,
+    allocation,
+    actor_id: Optional[uuid.UUID],
+    entry_date: Optional[date] = None,
+) -> Optional[models.CashbookEntry]:
+    """Post an externally successful refund using its immutable exact-source allocation.
+
+    No live loan balance or inferred principal/interest split is consulted.
+    The caller owns the transaction and commits the settlement, subledger,
+    journal, audit and domain event atomically.
+    """
+    if not books_open(db):
+        raise CashbookError(409, "Cashbook is disabled or has no opening journal; refund remains unposted.")
+    amount = money(settlement.amount)
+    if amount <= ZERO or money(allocation.amount) != amount:
+        raise CashbookError(409, "Refund settlement and exact-source allocation do not agree.")
+    snapshot = allocation.source_snapshot or {}
+    category = snapshot.get("category")
+    accounts = system_accounts(db, BANK)
+    lines = [(accounts[BANK], ZERO, amount)]
+
+    if category == "monthly_contribution":
+        savings = system_account(db, MEMBER_SAVINGS)
+        lines.append((savings, amount, ZERO))
+    elif category in {"loan_repayment", "loan_arrears"}:
+        principal = money(allocation.principal_amount)
+        interest = money(allocation.interest_amount)
+        if principal + interest != amount:
+            raise CashbookError(409, "Exact loan principal/interest allocation is missing or inconsistent.")
+        loan_receivable = system_account(db, LOAN_RECEIVABLE)
+        interest_income = system_account(db, INTEREST_INCOME)
+        lines.extend([(loan_receivable, principal, ZERO), (interest_income, interest, ZERO)])
+    elif category == "other":
+        payable = system_account(db, OTHER_DEDUCTIONS_PAYABLE)
+        lines.append((payable, amount, ZERO))
+    else:
+        raise CashbookError(409, "No approved cashbook mapping exists for this exact refund source; manual review required.")
+
+    return post(
+        db,
+        entry_date=_entry_date(entry_date),
+        narration="Refund settlement",
+        reference=f"refund-{settlement.id}",
+        source=models.CashbookEntrySource.REFUND_SETTLEMENT,
+        source_id=settlement.id,
+        actor_id=actor_id,
+        lines=lines,
+    )
+
+
+def post_refund_recovery(
+    db: Session,
+    *,
+    receipt,
+    actor_id: Optional[uuid.UUID],
+    entry_date: Optional[date] = None,
+) -> Optional[models.CashbookEntry]:
+    """Record a verified recovery receipt against the bank and original refund receivable.
+
+    Recovery is not treated as income. The balancing debit is to the
+    cooperative's configured refund-recovery receivable account. A missing
+    mapping blocks posting instead of inventing an account.
+    """
+    if not books_open(db):
+        raise CashbookError(409, "Cashbook is disabled or has no opening journal; recovery remains unposted.")
+    amount = money(receipt.amount)
+    if amount <= ZERO:
+        raise CashbookError(409, "Recovery receipt must be positive.")
+    bank = system_account(db, BANK)
+    receivable = system_account(db, "REFUND_RECOVERY_RECEIVABLE")
+    return post(
+        db,
+        entry_date=_entry_date(entry_date),
+        narration="Refund recovery receipt",
+        reference=f"refund-recovery-{receipt.id}",
+        source=models.CashbookEntrySource.REFUND_RECOVERY,
+        source_id=receipt.id,
+        actor_id=actor_id,
+        lines=[(bank, amount, ZERO), (receivable, ZERO, amount)],
+    )
