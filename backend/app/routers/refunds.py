@@ -701,36 +701,6 @@ def verify_recovery_receipt(
     return {"id": str(receipt.id), "state": receipt.state}
 
 
-@router.post("/recoveries/receipts/{receipt_id}/post")
-def post_recovery_receipt(
-    receipt_id: uuid.UUID, reason: str = "Verified recovery receipt posted",
-    current_user: models.User = Depends(require_permission("accounting.post")),
-    db: Session = Depends(get_db),
-):
-    receipt = db.query(rm.RefundRecoveryReceipt).filter(
-        rm.RefundRecoveryReceipt.id == receipt_id
-    ).with_for_update().first()
-    if receipt is None or receipt.state != "verified":
-        raise HTTPException(409, "Only independently verified receipts can be posted.")
-    if receipt.verified_by_user_id == current_user.id:
-        raise HTTPException(409, "Receipt verifier cannot post the same receipt.")
-    recovery = db.query(rm.RefundRecovery).filter(rm.RefundRecovery.id == receipt.recovery_id).with_for_update().first()
-    prior_posted = db.query(rm.RefundRecoveryReceipt).filter(
-        rm.RefundRecoveryReceipt.recovery_id == recovery.id,
-        rm.RefundRecoveryReceipt.state == "posted",
-    ).with_for_update().all()
-    if sum((service.money(x.amount) for x in prior_posted), Decimal("0.00")) + service.money(receipt.amount) > service.money(recovery.authorized_amount):
-        raise HTTPException(409, "Cumulative posted recovery exceeds authorization.")
-    posting = rm.RefundRecoveryPosting(receipt_id=receipt.id, amount=receipt.amount,
-                                       state="pending", posted_by_user_id=current_user.id)
-    db.add(posting)
-    receipt.state = "posted"
-    receipt.posted_at = datetime.utcnow()
-    db.commit()
-    return {"receipt_id": str(receipt.id), "posting_id": str(posting.id), "state": "pending",
-            "note": "Cashbook linkage requires the configured accounting mapping and must be completed before financial acceptance."}
-
-
 @router.post("/settlements/{settlement_id}/post")
 def post_refund_settlement_accounting(
     settlement_id: uuid.UUID, request: Request,
