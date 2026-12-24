@@ -292,3 +292,367 @@ def get_refund_case(
             "status": case.status, "requested_amount": str(case.requested_amount),
             "approved_amount": str(case.approved_amount) if case.approved_amount is not None else None,
             "reason": case.reason, "created_at": case.created_at.isoformat() if case.created_at else None}
+
+
+class DecisionPayload(BaseModel):
+    decision: str = Field(pattern="^(approved|rejected)$")
+    reason: str = Field(min_length=3, max_length=2000)
+
+
+class TransferPreparePayload(BaseModel):
+    reservation_id: uuid.UUID
+    amount: Decimal = Field(gt=0)
+    idempotency_key: str = Field(min_length=12, max_length=128)
+    destination_snapshot: dict
+
+
+class TransferOutcomePayload(BaseModel):
+    outcome: str = Field(pattern="^(success|failure|outcome_unknown)$")
+    provider_reference: Optional[str] = None
+    evidence_reference: str = Field(min_length=3, max_length=2000)
+    reason: str = Field(min_length=3, max_length=2000)
+
+
+class RecoveryCreatePayload(BaseModel):
+    settlement_id: uuid.UUID
+    authorized_amount: Decimal = Field(gt=0)
+    reason: str = Field(min_length=3, max_length=2000)
+
+
+class RecoveryReceiptPayload(BaseModel):
+    amount: Decimal = Field(gt=0)
+    evidence_reference: str = Field(min_length=3, max_length=2000)
+
+
+DEFAULT_REFUND_CONFIGURATION = {
+    "U01": {"historical_eligibility_months": 24, "out_of_window": "manual_review", "automatic_forfeiture": False},
+    "U02": {"allocation_order": ["oldest_unpaid_obligation", "current"], "requires_exact_snapshot": True},
+    "U03": {"maker_checker_approver": True, "self_approval": False, "two_approver_threshold": "100000.00", "one_approver_at_or_below": 1, "two_approvers_above": 2},
+    "U04": {"reminders_days": [7, 14], "escalation_first_days": 30, "repeat_escalation_days": 30, "automatic_expiry": False},
+    "U05": {"evidence_retention_years_after_closure": 7, "automatic_deletion": False},
+    "U06": {"default_destination": "registered_member_bank_account", "alternate_requires_verification": True},
+    "U07": {"mandatory": ["in_app"], "optional": ["email", "sms"]},
+    "U08": {"chart_of_accounts": "development_fixture_only", "missing_mapping_blocks_posting": True},
+    "U09": {"max_unresolved_external_attempts": 1, "automatic_retry": False, "unknown_outcome_blocks_new_attempt": True},
+    "U10": {"infrastructure": "existing"},
+    "U11": {"loan_allocation_requires_exact_principal_interest_snapshot": True, "unknown_split": "manual_review"},
+    "U12": {"project_approver": "sole_project_approver", "synthetic_development_actors_only": True},
+    "U13": {"tests_environment": "development_or_test_only", "production_migration": False},
+}
+
+
+def _active_configuration(db):
+    return (db.query(rm.RefundConfigurationVersion)
+            .filter(rm.RefundConfigurationVersion.status == "active")
+            .order_by(rm.RefundConfigurationVersion.version.desc()).first())
+
+
+@router.post("/configuration/provisional", status_code=201)
+def create_provisional_configuration(
+    reason: str = "Approved provisional development configuration",
+    current_user: models.User = Depends(require_permission("admin.settings_manage")),
+    db: Session = Depends(get_db),
+):
+    import os
+    environment = os.getenv("APP_ENV", "development").lower()
+    if environment in {"production", "prod"}:
+        raise HTTPException(403, "Provisional refund configuration cannot be created in production.")
+    latest = db.query(rm.RefundConfigurationVersion).order_by(rm.RefundConfigurationVersion.version.desc()).first()
+    version = (latest.version + 1) if latest else 1
+    row = rm.RefundConfigurationVersion(
+        version=version, configuration=DEFAULT_REFUND_CONFIGURATION,
+        is_provisional=True, environment="development", status="active",
+        reason=reason, created_by_user_id=current_user.id, approved_by_user_id=current_user.id,
+        activated_at=datetime.utcnow(),
+    )
+    db.add(row)
+    db.flush()
+    db.add(rm.RefundConfigurationEvent(
+        configuration_version_id=row.id, prior_status=None, new_status="active",
+        actor_user_id=current_user.id, reason=reason,
+    ))
+    db.commit()
+    return {"id": str(row.id), "version": row.version, "status": row.status,
+            "is_provisional": row.is_provisional, "configuration": row.configuration}
+
+
+@router.post("/{case_id}/verify")
+def verify_refund_case(
+    case_id: uuid.UUID, payload: DecisionPayload, request: Request,
+    current_user: models.User = Depends(require_permission("refund.verify")),
+    db: Session = Depends(get_db),
+):
+    case = db.query(rm.RefundCase).filter(rm.RefundCase.id == case_id).with_for_update().first()
+    if case is None:
+        raise HTTPException(404, "Refund case not found")
+    if case.created_by_user_id == current_user.id:
+        raise HTTPException(409, "The maker cannot verify their own refund case.")
+    if case.status != rm.RefundCaseStatus.DRAFT.value:
+        raise HTTPException(409, "Only draft refund cases can be verified.")
+    require_no_member_conflict(db, current_user, case.member_id, action_description="verify a refund case",
+                               permission_code="refund.verify", entity_type="refund_case",
+                               entity_id=str(case.id), request=request)
+    if payload.decision == "rejected":
+        case.status = rm.RefundCaseStatus.REJECTED.value
+    else:
+        case.status = rm.RefundCaseStatus.VERIFIED.value
+        case.verified_by_user_id = current_user.id
+        case.verified_at = datetime.utcnow()
+    db.add(rm.RefundApprovalDecision(case_id=case.id, decision_stage="verification",
+                                     decision=payload.decision, approver_user_id=current_user.id,
+                                     amount_snapshot=case.requested_amount,
+                                     configuration_version_id=case.configuration_version_id,
+                                     reason=payload.reason))
+    service.append_event(db, "refund_case", case.id, "refund.case.verification_decided",
+                         current_user.id, payload.reason, {"decision": payload.decision})
+    db.commit()
+    return {"id": str(case.id), "status": case.status}
+
+
+@router.post("/{case_id}/approve")
+def approve_refund_case(
+    case_id: uuid.UUID, payload: DecisionPayload, request: Request,
+    current_user: models.User = Depends(require_permission("refund.approve")),
+    db: Session = Depends(get_db),
+):
+    case = db.query(rm.RefundCase).filter(rm.RefundCase.id == case_id).with_for_update().first()
+    if case is None:
+        raise HTTPException(404, "Refund case not found")
+    if case.status != rm.RefundCaseStatus.VERIFIED.value:
+        raise HTTPException(409, "A verified case is required before approval.")
+    if current_user.id in {case.created_by_user_id, case.verified_by_user_id}:
+        raise HTTPException(409, "Maker and checker cannot approve the same case.")
+    config = db.query(rm.RefundConfigurationVersion).filter(
+        rm.RefundConfigurationVersion.id == case.configuration_version_id
+    ).first() if case.configuration_version_id else _active_configuration(db)
+    if config is None or config.is_provisional is False and config.status != "active":
+        raise HTTPException(409, "No valid pinned refund configuration; manual review required.")
+    threshold = Decimal(config.configuration.get("U03", {}).get("two_approver_threshold", "100000.00"))
+    required = 1 if service.money(case.requested_amount) <= threshold else 2
+    decisions = db.query(rm.RefundApprovalDecision).filter(
+        rm.RefundApprovalDecision.case_id == case.id,
+        rm.RefundApprovalDecision.decision_stage == "approval",
+        rm.RefundApprovalDecision.decision == "approved",
+    ).all()
+    if any(x.approver_user_id == current_user.id for x in decisions):
+        raise HTTPException(409, "An approver may record only one approval for this case.")
+    if payload.decision == "rejected":
+        db.add(rm.RefundApprovalDecision(case_id=case.id, decision_stage="approval",
+                                         decision="rejected", approver_user_id=current_user.id,
+                                         amount_snapshot=case.requested_amount,
+                                         configuration_version_id=config.id, reason=payload.reason))
+        case.status = rm.RefundCaseStatus.REJECTED.value
+    else:
+        db.add(rm.RefundApprovalDecision(case_id=case.id, decision_stage="approval",
+                                         decision="approved", approver_user_id=current_user.id,
+                                         amount_snapshot=case.requested_amount,
+                                         configuration_version_id=config.id, reason=payload.reason))
+        db.flush()
+        if len(decisions) + 1 >= required:
+            case.status = rm.RefundCaseStatus.APPROVED.value
+            case.approved_amount = case.requested_amount
+            case.approved_at = datetime.utcnow()
+            case.approved_by_user_id = current_user.id
+    service.append_event(db, "refund_case", case.id, "refund.case.approval_decided",
+                         current_user.id, payload.reason, {"required_approvers": required})
+    db.commit()
+    return {"id": str(case.id), "status": case.status, "required_approvers": required,
+            "recorded_approvals": len(decisions) + (1 if payload.decision == "approved" else 0)}
+
+
+@router.post("/{case_id}/transfers", status_code=201)
+def prepare_refund_transfer(
+    case_id: uuid.UUID, payload: TransferPreparePayload, request: Request,
+    current_user: models.User = Depends(require_permission("refund.transfer_prepare")),
+    db: Session = Depends(get_db),
+):
+    case = db.query(rm.RefundCase).filter(rm.RefundCase.id == case_id).with_for_update().first()
+    if case is None:
+        raise HTTPException(404, "Refund case not found")
+    if case.status != rm.RefundCaseStatus.APPROVED.value:
+        raise HTTPException(409, "Only an approved refund case can have a transfer prepared.")
+    existing = db.query(rm.RefundTransferAttempt).filter(
+        rm.RefundTransferAttempt.idempotency_key == payload.idempotency_key
+    ).first()
+    if existing:
+        if existing.case_id != case.id or service.money(existing.amount) != service.money(payload.amount):
+            raise HTTPException(409, "Idempotency key was already used for a different transfer.")
+        return {"id": str(existing.id), "state": existing.state, "idempotent_replay": True}
+    unresolved = db.query(rm.RefundTransferAttempt).filter(
+        rm.RefundTransferAttempt.case_id == case.id,
+        rm.RefundTransferAttempt.state.in_(["prepared", "initiated", "outcome_unknown"]),
+    ).first()
+    if unresolved:
+        raise HTTPException(409, "An unresolved transfer attempt blocks another attempt.")
+    reservation = db.query(rm.RefundReservation).filter(
+        rm.RefundReservation.id == payload.reservation_id,
+        rm.RefundReservation.case_id == case.id,
+    ).with_for_update().first()
+    if reservation is None or reservation.state != rm.RefundReservationState.ACTIVE.value:
+        raise HTTPException(409, "An active reservation linked to this case is required.")
+    amount = service.money(payload.amount)
+    if amount > service.money(case.approved_amount) or amount > service.money(reservation.amount):
+        raise HTTPException(409, "Transfer amount exceeds approved or reserved amount.")
+    attempt = rm.RefundTransferAttempt(
+        case_id=case.id, reservation_id=reservation.id, amount=amount,
+        destination_snapshot=payload.destination_snapshot, idempotency_key=payload.idempotency_key,
+        created_by_user_id=current_user.id, state=rm.RefundTransferState.PREPARED.value,
+    )
+    db.add(attempt)
+    db.flush()
+    db.add(rm.RefundTransferEvent(transfer_attempt_id=attempt.id, prior_state=None,
+                                  new_state=attempt.state, actor_user_id=current_user.id,
+                                  reason="Transfer prepared"))
+    db.commit()
+    return {"id": str(attempt.id), "state": attempt.state}
+
+
+@router.post("/transfers/{attempt_id}/initiate")
+def initiate_refund_transfer(
+    attempt_id: uuid.UUID, reason: str = "External transfer initiation recorded",
+    current_user: models.User = Depends(require_permission("refund.transfer_initiate")),
+    db: Session = Depends(get_db),
+):
+    attempt = db.query(rm.RefundTransferAttempt).filter(
+        rm.RefundTransferAttempt.id == attempt_id
+    ).with_for_update().first()
+    if attempt is None:
+        raise HTTPException(404, "Transfer attempt not found")
+    if attempt.state != rm.RefundTransferState.PREPARED.value:
+        raise HTTPException(409, "Only a prepared attempt can be initiated.")
+    prior = attempt.state
+    attempt.state = rm.RefundTransferState.INITIATED.value
+    attempt.initiated_at = datetime.utcnow()
+    db.add(rm.RefundTransferEvent(transfer_attempt_id=attempt.id, prior_state=prior,
+                                  new_state=attempt.state, actor_user_id=current_user.id, reason=reason))
+    db.commit()
+    return {"id": str(attempt.id), "state": attempt.state}
+
+
+@router.post("/transfers/{attempt_id}/outcome")
+def record_refund_transfer_outcome(
+    attempt_id: uuid.UUID, payload: TransferOutcomePayload,
+    current_user: models.User = Depends(require_permission("refund.transfer_reconcile")),
+    db: Session = Depends(get_db),
+):
+    attempt = db.query(rm.RefundTransferAttempt).filter(
+        rm.RefundTransferAttempt.id == attempt_id
+    ).with_for_update().first()
+    if attempt is None:
+        raise HTTPException(404, "Transfer attempt not found")
+    if attempt.state not in {"initiated", "outcome_unknown"}:
+        raise HTTPException(409, "Only initiated or unknown attempts can be reconciled.")
+    prior = attempt.state
+    attempt.state = payload.outcome
+    attempt.provider_reference = payload.provider_reference
+    attempt.outcome_evidence = payload.evidence_reference + " | " + payload.reason
+    attempt.resolved_at = datetime.utcnow() if payload.outcome != "outcome_unknown" else None
+    db.add(rm.RefundTransferEvent(transfer_attempt_id=attempt.id, prior_state=prior,
+                                  new_state=attempt.state, actor_user_id=current_user.id,
+                                  reason=payload.reason, evidence_reference=payload.evidence_reference))
+    if payload.outcome == "success":
+        db.add(rm.RefundSettlement(case_id=attempt.case_id, transfer_attempt_id=attempt.id,
+                                   amount=attempt.amount, posting_state=rm.RefundPostingState.PENDING.value))
+        capacity = db.query(rm.RefundSourceCapacity).join(
+            rm.RefundCase, rm.RefundCase.capacity_id == rm.RefundSourceCapacity.id
+        ).filter(rm.RefundCase.id == attempt.case_id).with_for_update().first()
+        capacity.successful_exposure = service.money(capacity.successful_exposure) + service.money(attempt.amount)
+        capacity.protected_hold = max(Decimal("0.00"), service.money(capacity.protected_hold) - service.money(attempt.amount))
+        capacity.version += 1
+    db.commit()
+    return {"id": str(attempt.id), "state": attempt.state,
+            "accounting_posting": "pending" if payload.outcome == "success" else "not_posted"}
+
+
+@router.post("/recoveries", status_code=201)
+def authorize_refund_recovery(
+    payload: RecoveryCreatePayload, request: Request,
+    current_user: models.User = Depends(require_permission("refund.recovery")),
+    db: Session = Depends(get_db),
+):
+    settlement = db.query(rm.RefundSettlement).filter(
+        rm.RefundSettlement.id == payload.settlement_id
+    ).with_for_update().first()
+    if settlement is None or settlement.posting_state != rm.RefundPostingState.POSTED.value:
+        raise HTTPException(409, "Recovery requires an externally successful refund with accounting posting completed.")
+    if payload.authorized_amount > service.money(settlement.amount):
+        raise HTTPException(409, "Recovery authorization cannot exceed the posted settlement.")
+    recovery = rm.RefundRecovery(settlement_id=settlement.id, authorized_amount=payload.authorized_amount,
+                                 reason=payload.reason, created_by_user_id=current_user.id,
+                                 authorized_by_user_id=current_user.id)
+    db.add(recovery)
+    db.commit()
+    return {"id": str(recovery.id), "status": recovery.status}
+
+
+@router.post("/recoveries/{recovery_id}/receipts", status_code=201)
+def report_recovery_receipt(
+    recovery_id: uuid.UUID, payload: RecoveryReceiptPayload,
+    current_user: models.User = Depends(require_permission("refund.recovery")),
+    db: Session = Depends(get_db),
+):
+    recovery = db.query(rm.RefundRecovery).filter(
+        rm.RefundRecovery.id == recovery_id
+    ).with_for_update().first()
+    if recovery is None:
+        raise HTTPException(404, "Recovery authorization not found")
+    if payload.amount > service.money(recovery.authorized_amount):
+        raise HTTPException(409, "Receipt exceeds authorized recovery amount.")
+    receipt = rm.RefundRecoveryReceipt(
+        recovery_id=recovery.id, amount=payload.amount, evidence_reference=payload.evidence_reference,
+        created_by_user_id=current_user.id, state="reported",
+    )
+    db.add(receipt)
+    db.commit()
+    return {"id": str(receipt.id), "state": receipt.state}
+
+
+@router.post("/recoveries/receipts/{receipt_id}/verify")
+def verify_recovery_receipt(
+    receipt_id: uuid.UUID, reason: str = "Independent receipt verification",
+    current_user: models.User = Depends(require_permission("refund.verify")),
+    db: Session = Depends(get_db),
+):
+    receipt = db.query(rm.RefundRecoveryReceipt).filter(
+        rm.RefundRecoveryReceipt.id == receipt_id
+    ).with_for_update().first()
+    if receipt is None:
+        raise HTTPException(404, "Recovery receipt not found")
+    if receipt.created_by_user_id == current_user.id:
+        raise HTTPException(409, "Receipt maker cannot verify the same receipt.")
+    if receipt.state != "reported":
+        raise HTTPException(409, "Only reported receipts can be verified.")
+    receipt.state = "verified"
+    receipt.verified_by_user_id = current_user.id
+    db.commit()
+    return {"id": str(receipt.id), "state": receipt.state}
+
+
+@router.post("/recoveries/receipts/{receipt_id}/post")
+def post_recovery_receipt(
+    receipt_id: uuid.UUID, reason: str = "Verified recovery receipt posted",
+    current_user: models.User = Depends(require_permission("accounting.post")),
+    db: Session = Depends(get_db),
+):
+    receipt = db.query(rm.RefundRecoveryReceipt).filter(
+        rm.RefundRecoveryReceipt.id == receipt_id
+    ).with_for_update().first()
+    if receipt is None or receipt.state != "verified":
+        raise HTTPException(409, "Only independently verified receipts can be posted.")
+    if receipt.verified_by_user_id == current_user.id:
+        raise HTTPException(409, "Receipt verifier cannot post the same receipt.")
+    recovery = db.query(rm.RefundRecovery).filter(rm.RefundRecovery.id == receipt.recovery_id).with_for_update().first()
+    prior_posted = db.query(rm.RefundRecoveryReceipt).filter(
+        rm.RefundRecoveryReceipt.recovery_id == recovery.id,
+        rm.RefundRecoveryReceipt.state == "posted",
+    ).with_for_update().all()
+    if sum((service.money(x.amount) for x in prior_posted), Decimal("0.00")) + service.money(receipt.amount) > service.money(recovery.authorized_amount):
+        raise HTTPException(409, "Cumulative posted recovery exceeds authorization.")
+    posting = rm.RefundRecoveryPosting(receipt_id=receipt.id, amount=receipt.amount,
+                                       state="pending", posted_by_user_id=current_user.id)
+    db.add(posting)
+    receipt.state = "posted"
+    receipt.posted_at = datetime.utcnow()
+    db.commit()
+    return {"receipt_id": str(receipt.id), "posting_id": str(posting.id), "state": "pending",
+            "note": "Cashbook linkage requires the configured accounting mapping and must be completed before financial acceptance."}
