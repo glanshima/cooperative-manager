@@ -226,6 +226,7 @@ class RefundReservation(Base):
         CheckConstraint("amount > 0", name="ck_refund_reservation_amount_positive"),
         UniqueConstraint("id", "case_id", name="uq_refund_reservation_id_case"),
         ForeignKeyConstraint(["case_id", "capacity_id"], ["refund_cases.id", "refund_cases.capacity_id"], name="fk_refund_reservation_case_capacity"),
+        ForeignKeyConstraint(["case_id", "capacity_id"], ["refund_cases.id", "refund_cases.capacity_id"], name="fk_refund_reservation_case_capacity"),
     )
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     case_id = Column(UUID(as_uuid=True), ForeignKey("refund_cases.id", ondelete="RESTRICT"), nullable=False)
