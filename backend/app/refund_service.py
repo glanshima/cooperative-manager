@@ -26,6 +26,11 @@ def money(value):
 
 
 def active_generation(db: Session, member_id):
+    # Serialize generation creation on the owning member row. Locking only
+    # an existing generation cannot protect the first-generation race.
+    member = db.query(models.Member).filter(models.Member.id == member_id).with_for_update().first()
+    if member is None:
+        raise RefundDomainError(404, "Member not found")
     generation = (
         db.query(rm.RefundMembershipGeneration)
         .filter(
