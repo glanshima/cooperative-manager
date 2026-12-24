@@ -55,7 +55,9 @@ app.add_middleware(
 
 # Creates missing tables and applies the compatibility migration before any
 # route can query the member model on an existing production database.
-Base.metadata.create_all(bind=engine)
+# Refund tables are applied only by the controlled manual migration runner.
+# Keep them out of application-startup create_all() on live deployments.
+Base.metadata.create_all(bind=engine, tables=[t for t in Base.metadata.sorted_tables if not t.name.startswith("refund_")])
 apply_runtime_schema_fixes()
 
 app.include_router(members.router)
