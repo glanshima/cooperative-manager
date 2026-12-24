@@ -240,9 +240,15 @@ def create_refund_case(
     if amount > available:
         raise HTTPException(409, "Requested amount exceeds remaining capacity after existing reservations.")
 
+    config = _active_configuration(db)
+    if config is None:
+        raise HTTPException(409, "No active cooperative refund configuration exists; configuration must be established before claims can be initiated.")
+    if config.is_provisional and config.environment != "development":
+        raise HTTPException(409, "Provisional refund configuration is restricted to development.")
     case = rm.RefundCase(
         member_id=group.member_id, capacity_id=capacity.id,
-        revision_source_id=revision_source.id, requested_amount=amount,
+        revision_source_id=revision_source.id, configuration_version_id=config.id,
+        requested_amount=amount,
         status=rm.RefundCaseStatus.DRAFT.value, reason=payload.reason,
         created_by_user_id=current_user.id,
     )
