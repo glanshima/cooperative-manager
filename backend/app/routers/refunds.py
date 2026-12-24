@@ -237,13 +237,9 @@ def create_refund_case(
     amount = service.money(payload.requested_amount)
     if amount > available or amount > service.money(revision_source.eligible_excess):
         raise HTTPException(409, "Requested amount exceeds currently available verified source capacity.")
-    active = db.query(rm.RefundReservation).filter(
-        rm.RefundReservation.capacity_id == capacity.id,
-        rm.RefundReservation.state.in_([rm.RefundReservationState.ACTIVE.value, rm.RefundReservationState.SUSPENDED.value]),
-    ).with_for_update().all()
-    held = sum((service.money(x.amount) for x in active), Decimal("0.00"))
-    if amount + held > available:
-        raise HTTPException(409, "Concurrent or existing reservations consume this source capacity.")
+    if amount > available:
+        raise HTTPException(409, "Requested amount exceeds remaining capacity after existing reservations.")
+
     case = rm.RefundCase(
         member_id=group.member_id, capacity_id=capacity.id,
         revision_source_id=revision_source.id, requested_amount=amount,
