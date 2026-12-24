@@ -206,3 +206,79 @@ CREATE TABLE IF NOT EXISTS refund_events (
     created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS ix_refund_events_entity ON refund_events(entity_type, entity_id);
+
+-- Additional immutable workflow history introduced by the approved D1-D7 completion.
+CREATE TABLE IF NOT EXISTS refund_approval_decisions (
+    id UUID PRIMARY KEY,
+    case_id UUID NOT NULL REFERENCES refund_cases(id) ON DELETE RESTRICT,
+    decision_stage VARCHAR(24) NOT NULL CHECK (decision_stage IN ('verification','approval')),
+    decision VARCHAR(16) NOT NULL CHECK (decision IN ('approved','rejected')),
+    approver_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    amount_snapshot NUMERIC(14,2) NOT NULL CHECK (amount_snapshot > 0),
+    configuration_version_id UUID NOT NULL REFERENCES refund_configuration_versions(id) ON DELETE RESTRICT,
+    reason TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_refund_case_approver_stage UNIQUE (case_id, approver_user_id, decision_stage)
+);
+
+CREATE TABLE IF NOT EXISTS refund_transfer_events (
+    id UUID PRIMARY KEY,
+    transfer_attempt_id UUID NOT NULL REFERENCES refund_transfer_attempts(id) ON DELETE RESTRICT,
+    prior_state VARCHAR(32) NULL,
+    new_state VARCHAR(32) NOT NULL,
+    actor_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    reason TEXT NOT NULL,
+    evidence_reference TEXT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_refund_transfer_events_attempt
+    ON refund_transfer_events(transfer_attempt_id, created_at);
+
+CREATE TABLE IF NOT EXISTS refund_recovery_attempts (
+    id UUID PRIMARY KEY,
+    recovery_id UUID NOT NULL REFERENCES refund_recoveries(id) ON DELETE RESTRICT,
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    idempotency_key VARCHAR(128) NOT NULL UNIQUE,
+    state VARCHAR(24) NOT NULL DEFAULT 'prepared',
+    provider_reference VARCHAR(128) NULL,
+    evidence_reference TEXT NULL,
+    created_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS refund_recovery_postings (
+    id UUID PRIMARY KEY,
+    receipt_id UUID NOT NULL UNIQUE REFERENCES refund_recovery_receipts(id) ON DELETE RESTRICT,
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    cashbook_entry_id UUID NULL REFERENCES cashbook_entries(id) ON DELETE RESTRICT,
+    state VARCHAR(24) NOT NULL DEFAULT 'pending',
+    posted_by_user_id UUID NULL REFERENCES users(id) ON DELETE RESTRICT,
+    posted_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS refund_reversals (
+    id UUID PRIMARY KEY,
+    original_settlement_id UUID NOT NULL REFERENCES refund_settlements(id) ON DELETE RESTRICT,
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    reversal_sequence INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    cashbook_entry_id UUID NULL REFERENCES cashbook_entries(id) ON DELETE RESTRICT,
+    state VARCHAR(24) NOT NULL DEFAULT 'pending',
+    created_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    approved_by_user_id UUID NULL REFERENCES users(id) ON DELETE RESTRICT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_refund_reversal_sequence UNIQUE (original_settlement_id, reversal_sequence)
+);
+
+CREATE TABLE IF NOT EXISTS refund_configuration_events (
+    id UUID PRIMARY KEY,
+    configuration_version_id UUID NOT NULL REFERENCES refund_configuration_versions(id) ON DELETE RESTRICT,
+    prior_status VARCHAR(24) NULL,
+    new_status VARCHAR(24) NOT NULL,
+    actor_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    reason TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_refund_config_events_version
+    ON refund_configuration_events(configuration_version_id, created_at);
