@@ -1100,8 +1100,11 @@ def post_refund_settlement(
     lines = [(accounts[BANK], ZERO, amount)]
 
     if category == "monthly_contribution":
+        savings_amount = money(allocation.savings_amount)
+        if savings_amount != amount:
+            raise CashbookError(409, "Savings refund allocation does not equal the exact settlement amount.")
         savings = system_account(db, MEMBER_SAVINGS)
-        lines.append((savings, amount, ZERO))
+        lines.append((savings, savings_amount, ZERO))
     elif category in {"loan_repayment", "loan_arrears"}:
         principal = money(allocation.principal_amount)
         interest = money(allocation.interest_amount)
@@ -1111,8 +1114,11 @@ def post_refund_settlement(
         interest_income = system_account(db, INTEREST_INCOME)
         lines.extend([(loan_receivable, principal, ZERO), (interest_income, interest, ZERO)])
     elif category == "other":
+        other_amount = money(allocation.other_amount)
+        if other_amount != amount:
+            raise CashbookError(409, "Other-deduction refund allocation does not equal the exact settlement amount.")
         payable = system_account(db, OTHER_DEDUCTIONS_PAYABLE)
-        lines.append((payable, amount, ZERO))
+        lines.append((payable, other_amount, ZERO))
     else:
         raise CashbookError(409, "No approved cashbook mapping exists for this exact refund source; manual review required.")
 
@@ -1146,8 +1152,30 @@ def post_refund_recovery(
     amount = money(receipt.amount)
     if amount <= ZERO:
         raise CashbookError(409, "Recovery receipt must be positive.")
+    allocation = db.query(__import__("app.refund_models", fromlist=["RefundSettlementAllocation"]).RefundSettlementAllocation).join(
+        __import__("app.refund_models", fromlist=["RefundSettlement"]).RefundSettlement,
+        __import__("app.refund_models", fromlist=["RefundSettlement"]).RefundSettlement.id ==
+        __import__("app.refund_models", fromlist=["RefundSettlementAllocation"]).RefundSettlementAllocation.settlement_id,
+    ).filter(
+        __import__("app.refund_models", fromlist=["RefundSettlement"]).RefundSettlement.id ==
+        db.query(__import__("app.refund_models", fromlist=["RefundRecovery"]).RefundRecovery.settlement_id).filter(
+            __import__("app.refund_models", fromlist=["RefundRecovery"]).RefundRecovery.id == receipt.recovery_id
+        ).scalar_subquery()
+    ).with_for_update().first()
+    if allocation is None:
+        raise CashbookError(409, "Exact original settlement allocation is missing; recovery must be manually reviewed.")
+    if amount != money(allocation.amount):
+        raise CashbookError(409, "Partial recovery requires an exact approved allocation; manual review required.")
+    category = (allocation.source_snapshot or {}).get("category")
     bank = system_account(db, BANK)
-    receivable = system_account(db, "REFUND_RECOVERY_RECEIVABLE")
+    if category == "monthly_contribution":
+        contra = system_account(db, MEMBER_SAVINGS)
+    elif category in {"loan_repayment", "loan_arrears"}:
+        contra = system_account(db, LOAN_RECEIVABLE)
+    elif category == "other":
+        contra = system_account(db, OTHER_DEDUCTIONS_PAYABLE)
+    else:
+        raise CashbookError(409, "No approved recovery mapping exists for the original source.")
     return post(
         db,
         entry_date=_entry_date(entry_date),
@@ -1156,5 +1184,5 @@ def post_refund_recovery(
         source=models.CashbookEntrySource.REFUND_RECOVERY,
         source_id=receipt.id,
         actor_id=actor_id,
-        lines=[(bank, amount, ZERO), (receivable, ZERO, amount)],
+        lines=[(bank, amount, ZERO), (contra, ZERO, amount)],
     )
