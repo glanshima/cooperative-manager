@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from . import models
 from . import refund_models as rm
+from .refund_financials import RefundArithmeticError, available_source_capacity
 
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
@@ -124,14 +125,12 @@ def available_capacity(capacity):
     h = money(capacity.protected_hold)
     # protected_hold is the aggregate of active and suspended reservations.
     # It is subtracted once here; do not subtract reservation rows again.
-    remaining = e - s - h
-    if remaining < ZERO:
+    try:
+        return available_source_capacity(e, s, h, capacity.blocked)
+    except RefundArithmeticError as exc:
         capacity.blocked = True
-        capacity.block_reason = "Negative refund capacity integrity violation"
-        raise RefundDomainError(409, capacity.block_reason)
-    if capacity.blocked:
-        return ZERO
-    return remaining
+        capacity.block_reason = str(exc)
+        raise RefundDomainError(409, capacity.block_reason) from exc
 
 
 def append_event(db, entity_type, entity_id, event_type, actor_id, reason=None, payload=None):
