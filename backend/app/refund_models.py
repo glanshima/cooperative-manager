@@ -426,9 +426,9 @@ class RefundSettlementAllocation(Base):
             "(payroll_line_id IS NULL AND loan_repayment_id IS NOT NULL)",
             name="ck_refund_settlement_allocation_exact_source",
         ),
-        CheckConstraint("amount > 0 AND principal_amount >= 0 AND interest_amount >= 0 AND other_amount >= 0",
+        CheckConstraint("amount > 0 AND principal_amount >= 0 AND interest_amount >= 0 AND other_amount >= 0 AND savings_amount >= 0",
                         name="ck_refund_settlement_allocation_nonnegative"),
-        CheckConstraint("amount = principal_amount + interest_amount + other_amount",
+        CheckConstraint("amount = principal_amount + interest_amount + other_amount + savings_amount",
                         name="ck_refund_settlement_allocation_balanced"),
         UniqueConstraint("settlement_id", name="uq_refund_settlement_allocation_once"),
     )
@@ -440,6 +440,7 @@ class RefundSettlementAllocation(Base):
     principal_amount = Column(Numeric(14, 2), nullable=False, default=0)
     interest_amount = Column(Numeric(14, 2), nullable=False, default=0)
     other_amount = Column(Numeric(14, 2), nullable=False, default=0)
+    savings_amount = Column(Numeric(14, 2), nullable=False, default=0)
     allocation_snapshot = Column(JSONType, nullable=False)
     source_snapshot = Column(JSONType, nullable=False)
     created_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
