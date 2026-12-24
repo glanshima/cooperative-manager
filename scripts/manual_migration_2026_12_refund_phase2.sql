@@ -120,7 +120,10 @@ CREATE TABLE IF NOT EXISTS refund_cases (
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
     CONSTRAINT fk_refund_case_revision_source_capacity FOREIGN KEY (revision_source_id, capacity_id)
-      REFERENCES refund_revision_sources(id, capacity_id) ON DELETE RESTRICT
+      REFERENCES refund_revision_sources(id, capacity_id) ON DELETE RESTRICT,
+    CONSTRAINT fk_refund_case_capacity_member FOREIGN KEY (capacity_id, member_id)
+      REFERENCES refund_source_capacities(id, member_id) ON DELETE RESTRICT,
+    CONSTRAINT uq_refund_case_id_capacity UNIQUE (id, capacity_id)
 );
 CREATE INDEX IF NOT EXISTS ix_refund_case_member_status ON refund_cases(member_id, status);
 
@@ -133,7 +136,10 @@ CREATE TABLE IF NOT EXISTS refund_reservations (
     amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
     state VARCHAR(24) NOT NULL DEFAULT 'active',
     created_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_refund_reservation_id_case UNIQUE (id, case_id),
+    CONSTRAINT fk_refund_reservation_case_capacity FOREIGN KEY (case_id, capacity_id)
+      REFERENCES refund_cases(id, capacity_id) ON DELETE RESTRICT
 );
 
 CREATE TABLE IF NOT EXISTS refund_transfer_attempts (
@@ -149,7 +155,9 @@ CREATE TABLE IF NOT EXISTS refund_transfer_attempts (
     created_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     initiated_at TIMESTAMP NULL,
     resolved_at TIMESTAMP NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT fk_refund_transfer_reservation_case FOREIGN KEY (reservation_id, case_id)
+      REFERENCES refund_reservations(id, case_id) ON DELETE RESTRICT
 );
 
 CREATE TABLE IF NOT EXISTS refund_settlements (
