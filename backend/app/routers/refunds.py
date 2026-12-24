@@ -621,9 +621,38 @@ def authorize_refund_recovery(
         raise HTTPException(409, "Recovery authorization cannot exceed the posted settlement.")
     recovery = rm.RefundRecovery(settlement_id=settlement.id, authorized_amount=payload.authorized_amount,
                                  reason=payload.reason, created_by_user_id=current_user.id,
-                                 authorized_by_user_id=current_user.id)
+                                 authorized_by_user_id=None, status="pending_authorization")
     db.add(recovery)
     db.commit()
+    return {"id": str(recovery.id), "status": recovery.status}
+
+
+@router.post("/recoveries/{recovery_id}/authorize")
+def independently_authorize_refund_recovery(
+    recovery_id: uuid.UUID, payload: DecisionPayload, request: Request,
+    current_user: models.User = Depends(require_permission("refund.recovery_authorize")),
+    db: Session = Depends(get_db),
+):
+    recovery = db.query(rm.RefundRecovery).filter(
+        rm.RefundRecovery.id == recovery_id
+    ).with_for_update().first()
+    if recovery is None:
+        raise HTTPException(404, "Recovery case not found")
+    if recovery.status != "pending_authorization":
+        raise HTTPException(409, "Only pending recovery authorizations can be decided.")
+    if recovery.created_by_user_id == current_user.id:
+        raise HTTPException(409, "Recovery maker cannot authorize their own recovery.")
+    if payload.decision == "rejected":
+        recovery.status = "rejected"
+    else:
+        recovery.status = "authorized"
+        recovery.authorized_by_user_id = current_user.id
+    service.append_event(db, "refund_recovery", recovery.id, "refund.recovery.authorization_decided",
+                         current_user.id, payload.reason, {"decision": payload.decision})
+    db.commit()
+    audit_service.log_event(db, actor=current_user, event_type="refund.recovery.authorization_decided",
+                            action="approve", entity_type="refund_recovery", entity_id=str(recovery.id),
+                            reason=payload.reason, request=request)
     return {"id": str(recovery.id), "status": recovery.status}
 
 
@@ -638,6 +667,8 @@ def report_recovery_receipt(
     ).with_for_update().first()
     if recovery is None:
         raise HTTPException(404, "Recovery authorization not found")
+    if recovery.status != "authorized":
+        raise HTTPException(409, "Recovery must be independently authorized before receipts are accepted.")
     if payload.amount > service.money(recovery.authorized_amount):
         raise HTTPException(409, "Receipt exceeds authorized recovery amount.")
     receipt = rm.RefundRecoveryReceipt(
