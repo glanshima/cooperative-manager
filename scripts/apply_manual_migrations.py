@@ -87,6 +87,7 @@ ORDERED_MIGRATIONS = [
     "manual_migration_2026_12_login_portal_branding.sql",
     "manual_migration_2026_12_member_photo_self_service.sql",
     "manual_migration_2026_12_admin_identity_and_contacts.sql",
+    "manual_migration_2026_12_refund_phase2.sql",
 ]
 
 # Postgres SQLSTATEs meaning "this object already exists" -- treated as
@@ -188,6 +189,7 @@ def main():
     # they exist in the CURRENT models. The migration files below then
     # bring an older database's existing tables up to date.
     from app.models import Base  # noqa: E402
+    import app.refund_models  # noqa: F401,E402 -- register refund tables in shared metadata
     from sqlalchemy import create_engine  # noqa: E402
 
     engine = create_engine(database_url)
