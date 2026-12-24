@@ -68,7 +68,8 @@ def create_reconciliation_group(
         capacity = service.get_or_create_capacity(db, facts)
         generation = service.active_generation(db, facts["member_id"])
         group = rm.RefundReconciliationGroup(
-            member_id=facts["member_id"], membership_generation_id=generation.id,
+            member_id=facts["member_id"], source_capacity_id=capacity.id,
+            membership_generation_id=generation.id,
             loan_id=facts["loan_id"], scope="loan" if facts["loan_id"] else "member",
             created_by_user_id=current_user.id,
         )
@@ -78,7 +79,10 @@ def create_reconciliation_group(
                              current_user.id, payload.reason, {"capacity_id": str(capacity.id)})
         db.commit()
         return {"id": str(group.id), "capacity_id": str(capacity.id), "member_id": str(group.member_id),
-                "membership_generation": generation.generation, "source": facts}
+                "membership_generation": generation.generation,
+                "source": {"kind": facts["kind"], "source_id": str(facts["id"]),
+                           "amount": str(facts["amount"]), "category": facts["category"],
+                           "period": facts["period"]}}
     except service.RefundDomainError as exc:
         db.rollback()
         _error(exc)
@@ -115,23 +119,22 @@ def create_revision(
     db.add(revision)
     db.flush()
     # The group must have exactly one source in this initial implementation slice.
-    source_rows = db.query(rm.RefundSourceCapacity).filter(
+    capacity = db.query(rm.RefundSourceCapacity).filter(
+        rm.RefundSourceCapacity.id == group.source_capacity_id,
         rm.RefundSourceCapacity.member_id == group.member_id,
-        rm.RefundSourceCapacity.source_kind == (rm.RefundSourceKind.PAYROLL_LINE.value if group.loan_id is None else rm.RefundSourceKind.LOAN_REPAYMENT.value)
-    ).all()
-    if not source_rows:
+    ).with_for_update().first()
+    if capacity is None:
         db.rollback()
-        raise HTTPException(409, "No exact source capacity is linked to this group; recreate the group from its source.")
-    if len(source_rows) != 1:
-        db.rollback()
-        raise HTTPException(409, "This group has ambiguous source scope; manual review required.")
-    capacity = source_rows[0]
+        raise HTTPException(409, "The exact source capacity linked to this group is missing; manual review required.")
     if payload.eligible_excess > Decimal(capacity.source_amount):
         db.rollback()
         raise HTTPException(422, "Eligible excess cannot exceed the exact source amount.")
     if capacity.source_kind == rm.RefundSourceKind.LOAN_REPAYMENT.value:
-        principal = Decimal(str(payload.allocation_snapshot.get("principal_amount", "0")))
-        interest = Decimal(str(payload.allocation_snapshot.get("interest_amount", "0")))
+        if not {"principal_amount", "interest_amount", "snapshot_reference"}.issubset(payload.allocation_snapshot):
+            db.rollback()
+            raise HTTPException(409, "Exact historical principal/interest allocation evidence is required; route to manual review.")
+        principal = Decimal(str(payload.allocation_snapshot["principal_amount"]))
+        interest = Decimal(str(payload.allocation_snapshot["interest_amount"]))
         if principal < 0 or interest < 0 or principal + interest != Decimal(capacity.source_amount):
             db.rollback()
             raise HTTPException(409, "Loan principal/interest allocation is not evidenced exactly; route to manual review.")
