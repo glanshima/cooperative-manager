@@ -71,6 +71,7 @@ class RefundMembershipGeneration(Base):
     __tablename__ = "refund_membership_generations"
     __table_args__ = (
         UniqueConstraint("member_id", "generation", name="uq_refund_member_generation"),
+        UniqueConstraint("id", "member_id", name="uq_refund_generation_id_member"),
         CheckConstraint("generation > 0", name="ck_refund_generation_positive"),
         Index(
             "uq_refund_one_active_generation",
@@ -118,6 +119,7 @@ class RefundSourceCapacity(Base):
         ),
         CheckConstraint("verified_excess >= 0 AND successful_exposure >= 0 AND protected_hold >= 0",
                         name="ck_refund_source_amounts_nonnegative"),
+        UniqueConstraint("id", "member_id", name="uq_refund_capacity_id_member"),
         Index("uq_refund_capacity_payroll_line", "payroll_line_id", unique=True,
               postgresql_where=text("payroll_line_id IS NOT NULL")),
         Index("uq_refund_capacity_loan_repayment", "loan_repayment_id", unique=True,
@@ -141,10 +143,15 @@ class RefundSourceCapacity(Base):
 
 class RefundReconciliationGroup(Base):
     __tablename__ = "refund_reconciliation_groups"
-    __table_args__ = (Index("ix_refund_group_member", "member_id"),)
+    __table_args__ = (
+        Index("ix_refund_group_member", "member_id"),
+        ForeignKeyConstraint(["membership_generation_id", "member_id"], ["refund_membership_generations.id", "refund_membership_generations.member_id"], name="fk_refund_group_generation_member"),
+        ForeignKeyConstraint(["source_capacity_id", "member_id"], ["refund_source_capacities.id", "refund_source_capacities.member_id"], name="fk_refund_group_capacity_member"),
+    )
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     member_id = Column(UUID(as_uuid=True), ForeignKey("members.id", ondelete="RESTRICT"), nullable=False)
-    membership_generation_id = Column(UUID(as_uuid=True), ForeignKey("refund_membership_generations.id", ondelete="RESTRICT"), nullable=False)
+    membership_generation_id = Column(UUID(as_uuid=True), nullable=False)
+    source_capacity_id = Column(UUID(as_uuid=True), nullable=False)
     loan_id = Column(UUID(as_uuid=True), ForeignKey("loans.id", ondelete="RESTRICT"), nullable=True)
     scope = Column(String(24), nullable=False)
     status = Column(String(24), nullable=False, default="open")
@@ -174,6 +181,7 @@ class RefundRevisionSource(Base):
     __tablename__ = "refund_revision_sources"
     __table_args__ = (
         UniqueConstraint("revision_id", "capacity_id", name="uq_refund_revision_source"),
+        UniqueConstraint("id", "capacity_id", name="uq_refund_revision_source_id_capacity"),
         CheckConstraint("eligible_excess >= 0", name="ck_refund_revision_excess_nonnegative"),
     )
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -190,11 +198,12 @@ class RefundCase(Base):
     __table_args__ = (
         CheckConstraint("requested_amount > 0", name="ck_refund_case_requested_positive"),
         Index("ix_refund_case_member_status", "member_id", "status"),
+        ForeignKeyConstraint(["revision_source_id", "capacity_id"], ["refund_revision_sources.id", "refund_revision_sources.capacity_id"], name="fk_refund_case_revision_source_capacity"),
     )
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     member_id = Column(UUID(as_uuid=True), ForeignKey("members.id", ondelete="RESTRICT"), nullable=False)
     capacity_id = Column(UUID(as_uuid=True), ForeignKey("refund_source_capacities.id", ondelete="RESTRICT"), nullable=False)
-    revision_source_id = Column(UUID(as_uuid=True), ForeignKey("refund_revision_sources.id", ondelete="RESTRICT"), nullable=False)
+    revision_source_id = Column(UUID(as_uuid=True), nullable=False)
     configuration_version_id = Column(UUID(as_uuid=True), ForeignKey("refund_configuration_versions.id", ondelete="RESTRICT"), nullable=True)
     requested_amount = Column(Numeric(14, 2), nullable=False)
     approved_amount = Column(Numeric(14, 2), nullable=True)
