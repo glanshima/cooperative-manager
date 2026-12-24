@@ -64,6 +64,19 @@ PERMISSION_CATALOGUE = [
     ("report.financial", "Reports", "Run financial reports"),
     ("report.accounting", "Reports", "Run accounting reports"),
     ("report.export", "Reports", "Export a report"),
+
+    # Refund management (Phase 2)
+    ("refund.view", "Refunds", "View refund cases and reconciliation history"),
+    ("refund.reconcile", "Refunds", "Create and revise exact-source refund reconciliations"),
+    ("refund.verify", "Refunds", "Independently verify refund reconciliations and evidence"),
+    ("refund.initiate", "Refunds", "Initiate a member refund claim"),
+    ("refund.approve", "Refunds", "Approve refund claims under configured approval limits"),
+    ("refund.transfer_prepare", "Refunds", "Prepare a refund bank transfer"),
+    ("refund.transfer_initiate", "Refunds", "Record initiation of an externally executed refund transfer"),
+    ("refund.transfer_reconcile", "Refunds", "Reconcile an external refund transfer outcome"),
+    ("refund.settle", "Refunds", "Settle an evidenced successful refund transfer"),
+    ("refund.recovery", "Refunds", "Manage refund recovery authorizations and receipts"),
+
     # Administration
     ("admin.user_manage", "Administration", "Create, update, suspend or deactivate user accounts"),
     ("admin.role_manage", "Administration", "Create, update and assign roles"),
