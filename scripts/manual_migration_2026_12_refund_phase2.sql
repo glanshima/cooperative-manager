@@ -1,0 +1,200 @@
+-- MACT Refund Phase 2 schema. Additive PostgreSQL migration.
+-- Apply only to a disposable development/test database during this phase.
+-- No production database is targeted or migrated by this change.
+
+CREATE TABLE IF NOT EXISTS refund_membership_generations (
+    id UUID PRIMARY KEY,
+    member_id UUID NOT NULL REFERENCES members(id) ON DELETE RESTRICT,
+    generation INTEGER NOT NULL CHECK (generation > 0),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    started_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    ended_at TIMESTAMP NULL,
+    created_by_user_id UUID NULL REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT uq_refund_member_generation UNIQUE (member_id, generation),
+    CONSTRAINT uq_refund_generation_id_member UNIQUE (id, member_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_refund_one_active_generation
+    ON refund_membership_generations(member_id) WHERE is_active = TRUE;
+
+CREATE TABLE IF NOT EXISTS refund_configuration_versions (
+    id UUID PRIMARY KEY,
+    version INTEGER NOT NULL UNIQUE CHECK (version > 0),
+    configuration JSONB NOT NULL,
+    is_provisional BOOLEAN NOT NULL DEFAULT TRUE,
+    environment VARCHAR(24) NOT NULL DEFAULT 'development',
+    status VARCHAR(24) NOT NULL DEFAULT 'draft',
+    reason TEXT NOT NULL,
+    created_by_user_id UUID NULL REFERENCES users(id) ON DELETE RESTRICT,
+    approved_by_user_id UUID NULL REFERENCES users(id) ON DELETE RESTRICT,
+    activated_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS refund_source_capacities (
+    id UUID PRIMARY KEY,
+    source_kind VARCHAR(24) NOT NULL,
+    payroll_line_id UUID NULL REFERENCES payroll_deduction_lines(id) ON DELETE RESTRICT,
+    loan_repayment_id UUID NULL REFERENCES loan_repayments(id) ON DELETE RESTRICT,
+    member_id UUID NOT NULL REFERENCES members(id) ON DELETE RESTRICT,
+    source_amount NUMERIC(14,2) NOT NULL,
+    verified_excess NUMERIC(14,2) NOT NULL DEFAULT 0,
+    successful_exposure NUMERIC(14,2) NOT NULL DEFAULT 0,
+    protected_hold NUMERIC(14,2) NOT NULL DEFAULT 0,
+    blocked BOOLEAN NOT NULL DEFAULT TRUE,
+    block_reason TEXT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT ck_refund_source_exact_typed_identity CHECK (
+      (source_kind = 'payroll_line' AND payroll_line_id IS NOT NULL AND loan_repayment_id IS NULL)
+      OR (source_kind = 'loan_repayment' AND loan_repayment_id IS NOT NULL AND payroll_line_id IS NULL)
+    ),
+    CONSTRAINT ck_refund_source_amounts_nonnegative CHECK (
+      source_amount >= 0 AND verified_excess >= 0 AND successful_exposure >= 0 AND protected_hold >= 0
+    ),
+    CONSTRAINT uq_refund_capacity_id_member UNIQUE (id, member_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_refund_capacity_payroll_line
+    ON refund_source_capacities(payroll_line_id) WHERE payroll_line_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_refund_capacity_loan_repayment
+    ON refund_source_capacities(loan_repayment_id) WHERE loan_repayment_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS refund_reconciliation_groups (
+    id UUID PRIMARY KEY,
+    member_id UUID NOT NULL REFERENCES members(id) ON DELETE RESTRICT,
+    membership_generation_id UUID NOT NULL,
+    source_capacity_id UUID NOT NULL,
+    loan_id UUID NULL REFERENCES loans(id) ON DELETE RESTRICT,
+    scope VARCHAR(24) NOT NULL,
+    status VARCHAR(24) NOT NULL DEFAULT 'open',
+    created_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT fk_refund_group_generation_member FOREIGN KEY (membership_generation_id, member_id)
+      REFERENCES refund_membership_generations(id, member_id) ON DELETE RESTRICT,
+    CONSTRAINT fk_refund_group_capacity_member FOREIGN KEY (source_capacity_id, member_id)
+      REFERENCES refund_source_capacities(id, member_id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS ix_refund_group_member ON refund_reconciliation_groups(member_id);
+
+CREATE TABLE IF NOT EXISTS refund_reconciliation_revisions (
+    id UUID PRIMARY KEY,
+    group_id UUID NOT NULL REFERENCES refund_reconciliation_groups(id) ON DELETE RESTRICT,
+    revision_number INTEGER NOT NULL CHECK (revision_number > 0),
+    state VARCHAR(24) NOT NULL DEFAULT 'draft',
+    evidence_reference TEXT NULL,
+    created_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    verified_by_user_id UUID NULL REFERENCES users(id) ON DELETE RESTRICT,
+    verified_at TIMESTAMP NULL,
+    reason TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_refund_reconciliation_revision UNIQUE (group_id, revision_number)
+);
+
+CREATE TABLE IF NOT EXISTS refund_revision_sources (
+    id UUID PRIMARY KEY,
+    revision_id UUID NOT NULL REFERENCES refund_reconciliation_revisions(id) ON DELETE RESTRICT,
+    capacity_id UUID NOT NULL REFERENCES refund_source_capacities(id) ON DELETE RESTRICT,
+    eligible_excess NUMERIC(14,2) NOT NULL CHECK (eligible_excess >= 0),
+    allocation_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+    evidence_reference TEXT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_refund_revision_source UNIQUE (revision_id, capacity_id),
+    CONSTRAINT uq_refund_revision_source_id_capacity UNIQUE (id, capacity_id)
+);
+
+CREATE TABLE IF NOT EXISTS refund_cases (
+    id UUID PRIMARY KEY,
+    member_id UUID NOT NULL REFERENCES members(id) ON DELETE RESTRICT,
+    capacity_id UUID NOT NULL REFERENCES refund_source_capacities(id) ON DELETE RESTRICT,
+    revision_source_id UUID NOT NULL,
+    configuration_version_id UUID NULL REFERENCES refund_configuration_versions(id) ON DELETE RESTRICT,
+    requested_amount NUMERIC(14,2) NOT NULL CHECK (requested_amount > 0),
+    approved_amount NUMERIC(14,2) NULL,
+    status VARCHAR(24) NOT NULL DEFAULT 'draft',
+    reason TEXT NOT NULL,
+    created_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    verified_by_user_id UUID NULL REFERENCES users(id) ON DELETE RESTRICT,
+    approved_by_user_id UUID NULL REFERENCES users(id) ON DELETE RESTRICT,
+    verified_at TIMESTAMP NULL,
+    approved_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT fk_refund_case_revision_source_capacity FOREIGN KEY (revision_source_id, capacity_id)
+      REFERENCES refund_revision_sources(id, capacity_id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS ix_refund_case_member_status ON refund_cases(member_id, status);
+
+CREATE TABLE IF NOT EXISTS refund_reservations (
+    id UUID PRIMARY KEY,
+    case_id UUID NOT NULL REFERENCES refund_cases(id) ON DELETE RESTRICT,
+    capacity_id UUID NOT NULL REFERENCES refund_source_capacities(id) ON DELETE RESTRICT,
+    parent_reservation_id UUID NULL REFERENCES refund_reservations(id) ON DELETE RESTRICT,
+    revision_number INTEGER NOT NULL DEFAULT 1,
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    state VARCHAR(24) NOT NULL DEFAULT 'active',
+    created_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS refund_transfer_attempts (
+    id UUID PRIMARY KEY,
+    case_id UUID NOT NULL REFERENCES refund_cases(id) ON DELETE RESTRICT,
+    reservation_id UUID NOT NULL REFERENCES refund_reservations(id) ON DELETE RESTRICT,
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    destination_snapshot JSONB NOT NULL,
+    state VARCHAR(32) NOT NULL DEFAULT 'prepared',
+    idempotency_key VARCHAR(128) NOT NULL UNIQUE,
+    provider_reference VARCHAR(128) NULL,
+    outcome_evidence TEXT NULL,
+    created_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    initiated_at TIMESTAMP NULL,
+    resolved_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS refund_settlements (
+    id UUID PRIMARY KEY,
+    case_id UUID NOT NULL REFERENCES refund_cases(id) ON DELETE RESTRICT,
+    transfer_attempt_id UUID NOT NULL UNIQUE REFERENCES refund_transfer_attempts(id) ON DELETE RESTRICT,
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    posting_state VARCHAR(24) NOT NULL DEFAULT 'pending',
+    cashbook_entry_id UUID NULL REFERENCES cashbook_entries(id) ON DELETE RESTRICT,
+    posted_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS refund_recoveries (
+    id UUID PRIMARY KEY,
+    settlement_id UUID NOT NULL REFERENCES refund_settlements(id) ON DELETE RESTRICT,
+    authorized_amount NUMERIC(14,2) NOT NULL CHECK (authorized_amount > 0),
+    reason TEXT NOT NULL,
+    status VARCHAR(24) NOT NULL DEFAULT 'authorized',
+    created_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    authorized_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS refund_recovery_receipts (
+    id UUID PRIMARY KEY,
+    recovery_id UUID NOT NULL REFERENCES refund_recoveries(id) ON DELETE RESTRICT,
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    evidence_reference TEXT NOT NULL,
+    state VARCHAR(24) NOT NULL DEFAULT 'reported',
+    verified_by_user_id UUID NULL REFERENCES users(id) ON DELETE RESTRICT,
+    cashbook_entry_id UUID NULL REFERENCES cashbook_entries(id) ON DELETE RESTRICT,
+    posted_at TIMESTAMP NULL,
+    created_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS refund_events (
+    id UUID PRIMARY KEY,
+    entity_type VARCHAR(40) NOT NULL,
+    entity_id UUID NOT NULL,
+    event_type VARCHAR(80) NOT NULL,
+    actor_user_id UUID NULL REFERENCES users(id) ON DELETE RESTRICT,
+    reason TEXT NULL,
+    payload JSONB NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_refund_events_entity ON refund_events(entity_type, entity_id);
