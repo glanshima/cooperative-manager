@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import audit_service, models, refund_models as rm
+from .. import audit_service, cashbook, models, refund_models as rm, savings
 from ..database import get_db
 from ..deps import require_permission
 from .. import refund_service as service
@@ -557,11 +557,47 @@ def record_refund_transfer_outcome(
                                   new_state=attempt.state, actor_user_id=current_user.id,
                                   reason=payload.reason, evidence_reference=payload.evidence_reference))
     if payload.outcome == "success":
-        db.add(rm.RefundSettlement(case_id=attempt.case_id, transfer_attempt_id=attempt.id,
-                                   amount=attempt.amount, posting_state=rm.RefundPostingState.PENDING.value))
-        capacity = db.query(rm.RefundSourceCapacity).join(
-            rm.RefundCase, rm.RefundCase.capacity_id == rm.RefundSourceCapacity.id
-        ).filter(rm.RefundCase.id == attempt.case_id).with_for_update().first()
+        case = db.query(rm.RefundCase).filter(rm.RefundCase.id == attempt.case_id).with_for_update().first()
+        settlement = rm.RefundSettlement(case_id=attempt.case_id, transfer_attempt_id=attempt.id,
+                                          amount=attempt.amount, posting_state=rm.RefundPostingState.PENDING.value)
+        db.add(settlement)
+        db.flush()
+        capacity = db.query(rm.RefundSourceCapacity).filter(
+            rm.RefundSourceCapacity.id == case.capacity_id
+        ).with_for_update().first()
+        revision_source = db.query(rm.RefundRevisionSource).filter(
+            rm.RefundRevisionSource.id == case.revision_source_id
+        ).with_for_update().first()
+        snapshot = dict(revision_source.allocation_snapshot or {})
+        payroll_line_id = capacity.payroll_line_id
+        loan_repayment_id = capacity.loan_repayment_id
+        principal = interest = other = Decimal("0.00")
+        source_facts = service.resolve_source(db, capacity.source_kind,
+                                               payroll_line_id or loan_repayment_id)
+        if capacity.source_kind == rm.RefundSourceKind.LOAN_REPAYMENT.value:
+            if not {"principal_amount", "interest_amount", "snapshot_reference"}.issubset(snapshot):
+                case.status = rm.RefundCaseStatus.MANUAL_REVIEW.value
+                capacity.blocked = True
+                capacity.block_reason = "Exact loan principal/interest allocation snapshot unavailable at settlement."
+                raise HTTPException(409, capacity.block_reason)
+            principal = service.money(snapshot["principal_amount"])
+            interest = service.money(snapshot["interest_amount"])
+            total = principal + interest
+            if total != service.money(capacity.source_amount) or service.money(attempt.amount) != total:
+                raise HTTPException(409, "Partial loan settlement requires an exact independently approved allocation; manual review required.")
+        elif source_facts["category"] == "other":
+            other = service.money(attempt.amount)
+        allocation = rm.RefundSettlementAllocation(
+            settlement_id=settlement.id, payroll_line_id=payroll_line_id,
+            loan_repayment_id=loan_repayment_id, amount=attempt.amount,
+            principal_amount=principal, interest_amount=interest, other_amount=other,
+            allocation_snapshot=snapshot,
+            source_snapshot={"kind": capacity.source_kind, "source_id": str(payroll_line_id or loan_repayment_id),
+                             "category": source_facts["category"], "source_amount": str(capacity.source_amount),
+                             "member_id": str(capacity.member_id), "loan_id": str(source_facts["loan_id"]) if source_facts["loan_id"] else None},
+            created_by_user_id=current_user.id,
+        )
+        db.add(allocation)
         capacity.successful_exposure = service.money(capacity.successful_exposure) + service.money(attempt.amount)
         capacity.protected_hold = max(Decimal("0.00"), service.money(capacity.protected_hold) - service.money(attempt.amount))
         capacity.version += 1
@@ -662,3 +698,110 @@ def post_recovery_receipt(
     db.commit()
     return {"receipt_id": str(receipt.id), "posting_id": str(posting.id), "state": "pending",
             "note": "Cashbook linkage requires the configured accounting mapping and must be completed before financial acceptance."}
+
+
+@router.post("/settlements/{settlement_id}/post")
+def post_refund_settlement_accounting(
+    settlement_id: uuid.UUID, request: Request,
+    current_user: models.User = Depends(require_permission("refund.settle")),
+    db: Session = Depends(get_db),
+):
+    settlement = db.query(rm.RefundSettlement).filter(
+        rm.RefundSettlement.id == settlement_id
+    ).with_for_update().first()
+    if settlement is None:
+        raise HTTPException(404, "Refund settlement not found")
+    if settlement.posting_state == rm.RefundPostingState.POSTED.value:
+        entry = db.query(models.CashbookEntry).filter(
+            models.CashbookEntry.id == settlement.cashbook_entry_id
+        ).first()
+        return {"settlement_id": str(settlement.id), "posting_state": "posted",
+                "cashbook_entry_id": str(entry.id) if entry else None, "idempotent_replay": True}
+    if settlement.posting_state not in {rm.RefundPostingState.PENDING.value, rm.RefundPostingState.FAILED.value}:
+        raise HTTPException(409, "Settlement is not eligible for internal posting.")
+    case = db.query(rm.RefundCase).filter(rm.RefundCase.id == settlement.case_id).with_for_update().first()
+    if case.status not in {rm.RefundCaseStatus.APPROVED.value, rm.RefundCaseStatus.SETTLED.value}:
+        raise HTTPException(409, "Current approved refund case is required.")
+    allocation = db.query(rm.RefundSettlementAllocation).filter(
+        rm.RefundSettlementAllocation.settlement_id == settlement.id
+    ).with_for_update().first()
+    if allocation is None:
+        raise HTTPException(409, "Exact-source settlement allocation missing; manual review required.")
+    try:
+        entry = cashbook.post_refund_settlement(db, settlement=settlement, allocation=allocation,
+                                               actor_id=current_user.id)
+        if entry is None:
+            raise cashbook.CashbookError(409, "Cashbook is not open.")
+        source = allocation.source_snapshot
+        if source.get("category") == "monthly_contribution":
+            db.add(models.SavingsEntry(
+                member_id=case.member_id, entry_type=models.SavingsEntryType.REFUND_PAYOUT,
+                amount=settlement.amount, refund_settlement_id=settlement.id,
+                posted_by_user_id=current_user.id,
+                note=f"Refund of exact payroll deduction line {allocation.payroll_line_id}",
+            ))
+        settlement.cashbook_entry_id = entry.id
+        settlement.posting_state = rm.RefundPostingState.POSTED.value
+        settlement.posted_at = datetime.utcnow()
+        case.status = rm.RefundCaseStatus.SETTLED.value
+        service.append_event(db, "refund_settlement", settlement.id, "refund.settlement.posted",
+                             current_user.id, "Cashbook and source subledger posting completed",
+                             {"cashbook_entry_id": str(entry.id), "allocation_id": str(allocation.id)})
+        db.commit()
+        audit_service.log_event(db, actor=current_user, event_type="refund.settlement.posted",
+                                action="post", entity_type="refund_settlement",
+                                entity_id=str(settlement.id), request=request,
+                                new_values={"cashbook_entry_id": str(entry.id), "amount": str(settlement.amount)})
+        return {"settlement_id": str(settlement.id), "posting_state": "posted",
+                "cashbook_entry_id": str(entry.id)}
+    except cashbook.CashbookError as exc:
+        db.rollback()
+        settlement = db.query(rm.RefundSettlement).filter(rm.RefundSettlement.id == settlement_id).with_for_update().first()
+        settlement.posting_state = rm.RefundPostingState.FAILED.value
+        db.commit()
+        raise HTTPException(exc.status_code, exc.detail)
+
+
+@router.post("/recoveries/receipts/{receipt_id}/post-ledger")
+def post_verified_recovery_to_cashbook(
+    receipt_id: uuid.UUID, request: Request,
+    current_user: models.User = Depends(require_permission("refund.recovery_post")),
+    db: Session = Depends(get_db),
+):
+    receipt = db.query(rm.RefundRecoveryReceipt).filter(
+        rm.RefundRecoveryReceipt.id == receipt_id
+    ).with_for_update().first()
+    if receipt is None or receipt.state != "verified":
+        raise HTTPException(409, "Only independently verified receipts can be posted.")
+    if receipt.verified_by_user_id == current_user.id or receipt.created_by_user_id == current_user.id:
+        raise HTTPException(409, "Receipt maker and verifier cannot post the same receipt.")
+    posting = db.query(rm.RefundRecoveryPosting).filter(
+        rm.RefundRecoveryPosting.receipt_id == receipt.id
+    ).with_for_update().first()
+    if posting is None:
+        posting = rm.RefundRecoveryPosting(receipt_id=receipt.id, amount=receipt.amount,
+                                           state="pending", posted_by_user_id=current_user.id)
+        db.add(posting)
+        db.flush()
+    if posting.state == "posted":
+        return {"receipt_id": str(receipt.id), "state": "posted",
+                "cashbook_entry_id": str(posting.cashbook_entry_id), "idempotent_replay": True}
+    try:
+        entry = cashbook.post_refund_recovery(db, receipt=receipt, actor_id=current_user.id)
+        if entry is None:
+            raise cashbook.CashbookError(409, "Cashbook is not open.")
+        posting.cashbook_entry_id = entry.id
+        posting.state = "posted"
+        posting.posted_at = datetime.utcnow()
+        receipt.cashbook_entry_id = entry.id
+        receipt.posted_at = datetime.utcnow()
+        receipt.state = "posted"
+        db.commit()
+        audit_service.log_event(db, actor=current_user, event_type="refund.recovery_receipt.posted",
+                                action="post", entity_type="refund_recovery_receipt",
+                                entity_id=str(receipt.id), request=request,
+                                new_values={"cashbook_entry_id": str(entry.id), "amount": str(receipt.amount)})
+        return {"receipt_id": str(receipt.id), "state": "posted", "cashbook_entry_id": str(entry.id)}
+    except cashbook.CashbookError as exc:
+        db.rollback()
+        raise HTTPException(exc.status_code, exc.detail)
